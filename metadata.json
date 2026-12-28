@@ -1,0 +1,6 @@
+{
+  "name": "Happy Dining",
+  "description": "Thoughtful cooking, seasonal ingredients, and a warm welcome at Happy Dining on Moi Avenue in Nairobi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
