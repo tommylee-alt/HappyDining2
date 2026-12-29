@@ -378,7 +378,7 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
                   </form>
                 )}
 
-                {!isStaff && !showOwnerClaimPanel && (
+                {!isStaff && !showOwnerClaimPanel && !authError && !localError && (
                   <p className="text-sm text-stone dark:text-stone-400">
                     This account does not have active staff permissions. Contact{' '}
                     <strong>BRUCE ODHIAMBO</strong> (Owner) to receive an employee invitation.

@@ -179,13 +179,30 @@ export const StaffConsole: React.FC<StaffConsoleProps> = ({ onClose }) => {
       setAuthError(null);
       try {
         const res = await authFetch('/api/staff/me');
-        const data = (await res.json().catch(() => ({}))) as {
-          isStaff?: boolean;
-          profile?: StaffProfile | null;
-          ownerSetup?: OwnerSetupStatus;
-          error?: string;
-          code?: string;
-        };
+        const contentType = res.headers.get('content-type') ?? '';
+        const isJson = contentType.includes('application/json');
+        const data = isJson
+          ? ((await res.json().catch(() => ({}))) as {
+              isStaff?: boolean;
+              profile?: StaffProfile | null;
+              ownerSetup?: OwnerSetupStatus;
+              error?: string;
+              code?: string;
+            })
+          : {};
+
+        if (!isJson) {
+          const host = typeof window !== 'undefined' ? window.location.hostname : '';
+          const isGitHubPages = host.endsWith('.github.io');
+          setAuthError(
+            isGitHubPages
+              ? 'This GitHub Pages site is frontend-only and is not connected to the Happy Dining backend API yet. Open the AI Studio live app URL (with /#staff) to use the Staff Console right now, or set the VITE_API_BASE_URL repository variable to your hosted backend URL and redeploy.'
+              : `Could not reach the backend API (HTTP ${res.status} returned ${contentType || 'non-JSON'}). Confirm the Express server is running and VITE_API_BASE_URL is configured.`,
+          );
+          setProfile(null);
+          return;
+        }
+
         if (data.ownerSetup) setOwnerSetup(data.ownerSetup);
         if (res.status === 401 && data.code === 'SESSION_REVOKED') {
           setAuthError(data.error || 'Session revoked. Please sign in again.');
@@ -194,7 +211,7 @@ export const StaffConsole: React.FC<StaffConsoleProps> = ({ onClose }) => {
           return;
         }
         if (!res.ok) {
-          setAuthError(data.error || 'Unable to verify staff permissions.');
+          setAuthError(data.error || `Unable to verify staff permissions (HTTP ${res.status}).`);
           setProfile(null);
           return;
         }
@@ -202,8 +219,13 @@ export const StaffConsole: React.FC<StaffConsoleProps> = ({ onClose }) => {
         if (data.profile?.preferredTheme) {
           setIsDark(data.profile.preferredTheme === 'dark');
         }
-      } catch {
-        setAuthError('Network error while checking your session.');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        setAuthError(
+          msg
+            ? `Could not verify your session: ${msg}`
+            : 'Network error while checking your session.',
+        );
       }
     };
     const promise = run().finally(() => {
