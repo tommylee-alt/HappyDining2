@@ -12,6 +12,7 @@ import { Reveal } from './Reveal';
 import { SectionHeader } from './SectionHeader';
 import { SphericalMenu } from './SphericalMenu';
 import { TiltCard } from './TiltCard';
+import type { LiveMenuStock } from '../lib/api';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -22,12 +23,14 @@ interface MenuSectionProps {
   onSelectDish: (dish: DishItem) => void;
   onAddDishNote: (dishName: string) => void;
   notedDishes: string[];
+  menuStock?: Record<string, LiveMenuStock>;
 }
 
 export function MenuSection({
   onSelectDish,
   onAddDishNote,
   notedDishes,
+  menuStock,
 }: MenuSectionProps) {
   const [activeCategory, setActiveCategory] = useState<MenuCategoryId>(
     'appetizers',
@@ -200,6 +203,7 @@ export function MenuSection({
               <span className="truncate">
                 {dish.categoryLabel}
                 {dish.dietary ? ` · ${dish.dietary}` : ''}
+                {menuStock?.[dish.id] && !menuStock[dish.id].isAvailable ? ' · Sold out' : ''}
               </span>
               <button
                 type="button"

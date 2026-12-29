@@ -30,7 +30,19 @@ import { DishModal, type InspectableDish } from './components/DishModal';
 import { CustomCursor } from './components/CustomCursor';
 import { MagneticButton } from './components/MagneticButton';
 import { TiltCard } from './components/TiltCard';
+import {
+  ContactToast,
+  type ContactChannel,
+  type ContactToastState,
+} from './components/ContactToast';
 import { registerUnifiedScrollMotion } from './lib/motion';
+import {
+  fetchLiveCatalog,
+  logSupportInquiry,
+  type LiveMenuStock,
+  type LiveSpecialStock,
+} from './lib/api';
+import { StaffConsole } from './components/StaffConsole';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -40,6 +52,39 @@ export default function App() {
   const [copiedAddress, setCopiedAddress] = useState(false);
   const [openFaq, setOpenFaq] = useState<string | null>('reserve');
   const [activeServiceIdx, setActiveServiceIdx] = useState(0);
+  const [contactToast, setContactToast] = useState<ContactToastState | null>(null);
+  const [showStaffConsole, setShowStaffConsole] = useState(
+    () => typeof window !== 'undefined' && window.location.hash === '#staff',
+  );
+  const [specialStock, setSpecialStock] = useState<Record<string, LiveSpecialStock>>({});
+  const [menuStock, setMenuStock] = useState<Record<string, LiveMenuStock>>({});
+
+  const refreshCatalog = async () => {
+    const catalog = await fetchLiveCatalog();
+    if (!catalog) return;
+    const sMap: Record<string, LiveSpecialStock> = {};
+    for (const s of catalog.chefsSpecials) sMap[s.id] = s;
+    const mMap: Record<string, LiveMenuStock> = {};
+    for (const m of catalog.menuItems) mMap[m.id] = m;
+    setSpecialStock(sMap);
+    setMenuStock(mMap);
+  };
+
+  useEffect(() => {
+    void refreshCatalog();
+    const onFocus = () => void refreshCatalog();
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
+
+  const triggerContactToast = (channel: ContactChannel) => {
+    setContactToast({ channel, id: Date.now() });
+    void logSupportInquiry({
+      channel,
+      subject: `Guest ${channel} action`,
+      message: `Initiated ${channel} contact from the Happy Dining website.`,
+    });
+  };
 
   const pageRef = useRef<HTMLDivElement>(null);
   const heroBgRef = useRef<HTMLDivElement>(null);
@@ -256,6 +301,21 @@ export default function App() {
       // Clipboard unavailable
     }
   };
+
+  if (showStaffConsole) {
+    return (
+      <StaffConsole
+        onClose={() => {
+          setShowStaffConsole(false);
+          if (window.location.hash === '#staff') {
+            window.history.replaceState(null, '', window.location.pathname);
+          }
+          void refreshCatalog();
+        }}
+        onCatalogUpdated={() => void refreshCatalog()}
+      />
+    );
+  }
 
   return (
     <div ref={pageRef} id="top" className="min-h-screen bg-[#faf8f3] text-[#2b2622]">
@@ -505,6 +565,7 @@ export default function App() {
           onSelectDish={handleInspectDish}
           onAddDishNote={handleToggleDishNote}
           notedDishes={notedDishes}
+          menuStock={menuStock}
         />
 
         {/* Interactive Chef's Specials Exhibition */}
@@ -512,6 +573,7 @@ export default function App() {
           onAddDishNote={handleToggleDishNote}
           notedDishes={notedDishes}
           onInspectSpecial={handleInspectSpecial}
+          specialStock={specialStock}
         />
 
         {/* Sticky Services Showcase */}
@@ -623,6 +685,7 @@ export default function App() {
             setNotedDishes((prev) => prev.filter((item) => item !== dishName))
           }
           onClearDishNotes={() => setNotedDishes([])}
+          onContactAction={triggerContactToast}
         />
 
         {/* Plan your visit */}
@@ -785,6 +848,7 @@ export default function App() {
                   </p>
                   <a
                     href={RESTAURANT.phoneHref}
+                    onClick={() => triggerContactToast('phone')}
                     className="motion-link-underline mt-2 inline-flex items-center gap-2 font-display text-2xl font-medium tabular-nums text-[#2b2622] transition-colors hover:text-[#9a4f36]"
                   >
                     {RESTAURANT.phoneDisplay}
@@ -796,7 +860,7 @@ export default function App() {
         </section>
 
         {/* Share your experience / Rating */}
-        <RatingSection />
+        <RatingSection onContactAction={triggerContactToast} />
 
         {/* Questions or feedback strip */}
         <section
@@ -842,6 +906,7 @@ export default function App() {
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => triggerContactToast('whatsapp')}
                     className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-[#3b2c25] px-5 py-2.5 text-sm font-medium text-[#faf8f3] transition-colors hover:bg-[#9a4f36] active:scale-[0.97] whitespace-nowrap shrink-0"
                   >
                     Message us on WhatsApp
@@ -850,6 +915,7 @@ export default function App() {
                 <MagneticButton strength={0.18}>
                   <a
                     href={RESTAURANT.phoneHref}
+                    onClick={() => triggerContactToast('phone')}
                     className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#2b2622]/18 bg-[#faf8f3] px-5 py-2.5 text-sm font-medium tabular-nums text-[#2b2622] transition-colors hover:border-[#9a4f36] hover:text-[#9a4f36] whitespace-nowrap shrink-0"
                   >
                     Call {RESTAURANT.phoneDisplay}
@@ -859,6 +925,7 @@ export default function App() {
               <div className="flex flex-col gap-1 text-sm text-[#655e57] lg:items-end">
                 <a
                   href={`mailto:${RESTAURANT.email}`}
+                  onClick={() => triggerContactToast('email')}
                   className="motion-link-underline font-medium text-[#2b2622] transition-colors hover:text-[#9a4f36]"
                 >
                   Email {RESTAURANT.email}
@@ -1032,12 +1099,14 @@ export default function App() {
               <div className="mt-3 flex flex-col items-start gap-2 text-sm text-[#e6dbd1]">
                 <a
                   href={RESTAURANT.phoneHref}
+                  onClick={() => triggerContactToast('phone')}
                   className="motion-link-underline tabular-nums transition-colors hover:text-[#faf8f3]"
                 >
                   {RESTAURANT.phoneDisplay}
                 </a>
                 <a
                   href={`mailto:${RESTAURANT.email}`}
+                  onClick={() => triggerContactToast('email')}
                   className="motion-link-underline break-all transition-colors hover:text-[#faf8f3]"
                 >
                   {RESTAURANT.email}
@@ -1048,6 +1117,7 @@ export default function App() {
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => triggerContactToast('whatsapp')}
                   className="motion-link-underline transition-colors hover:text-[#faf8f3]"
                 >
                   Chat on WhatsApp
@@ -1100,7 +1170,20 @@ export default function App() {
             <span>
               © {currentYear} Happy Dining. Made with care in Nairobi.
             </span>
-            <span>Good food. Good company.</span>
+            <div className="flex items-center gap-4">
+              <span>Good food. Good company.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  window.history.replaceState(null, '', '#staff');
+                  setShowStaffConsole(true);
+                  window.scrollTo({ top: 0 });
+                }}
+                className="text-[#c9bbb0] underline underline-offset-4 transition-colors hover:text-[#faf8f3]"
+              >
+                Staff Console
+              </button>
+            </div>
           </div>
         </div>
       </footer>
@@ -1110,6 +1193,11 @@ export default function App() {
         isNoted={selectedDish ? notedDishes.includes(selectedDish.name) : false}
         onClose={() => setSelectedDish(null)}
         onAddNote={handleToggleDishNote}
+      />
+
+      <ContactToast
+        toast={contactToast}
+        onDismiss={() => setContactToast(null)}
       />
     </div>
   );

@@ -547,6 +547,303 @@
   }
 }
 
+/* ==========================================================================
+   Bespoke hospitality confirmation animations (transform, opacity, stroke)
+   ========================================================================== */
+@media (prefers-reduced-motion: no-preference) {
+  /* 1. Feedback & Rating — Sealing a guestbook card */
+  @keyframes hd-form-compress {
+    0% {
+      opacity: 1;
+      transform: scale(1) translate3d(0, 0, 0);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(0.965) translate3d(0, -6px, 0);
+    }
+  }
+
+  @keyframes hd-star-gold-ripple {
+    0% {
+      transform: translate3d(0, 0, 0) scale(1);
+      opacity: 1;
+    }
+    45% {
+      transform: translate3d(0, -5px, 0) scale(1.18);
+      opacity: 1;
+    }
+    100% {
+      transform: translate3d(var(--star-drift-x, 0px), -2px, 0) scale(0.88);
+      opacity: 0.92;
+    }
+  }
+
+  @keyframes hd-guestbook-settle {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 12px, 0) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  @keyframes hd-seal-ring-draw {
+    from {
+      stroke-dashoffset: 138;
+      opacity: 0.25;
+    }
+    to {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+  }
+
+  @keyframes hd-seal-check-draw {
+    from {
+      stroke-dashoffset: 32;
+      opacity: 0;
+    }
+    20% {
+      opacity: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+  }
+
+  @keyframes hd-note-line-in {
+    from {
+      opacity: 0;
+      transform: translate3d(0, 8px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  .animate-form-compress {
+    animation: hd-form-compress 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .animate-star-gold-ripple {
+    animation: hd-star-gold-ripple 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .animate-guestbook-settle {
+    animation: hd-guestbook-settle 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-seal-ring {
+    stroke-dasharray: 138;
+    stroke-dashoffset: 138;
+    animation: hd-seal-ring-draw 560ms cubic-bezier(0.22, 1, 0.36, 1) 140ms forwards;
+  }
+
+  .animate-seal-check {
+    stroke-dasharray: 32;
+    stroke-dashoffset: 32;
+    animation: hd-seal-check-draw 420ms cubic-bezier(0.22, 1, 0.36, 1) 480ms forwards;
+  }
+
+  .animate-note-line-in {
+    animation: hd-note-line-in 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* 2. Contact Support Toast — Warm envelope / direct line sent */
+  @keyframes hd-toast-enter {
+    from {
+      opacity: 0;
+      transform: translate3d(-50%, 18px, 0) scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: translate3d(-50%, 0, 0) scale(1);
+    }
+  }
+
+  @keyframes hd-toast-progress {
+    from {
+      transform: scaleX(1);
+    }
+    to {
+      transform: scaleX(0);
+    }
+  }
+
+  @keyframes hd-whatsapp-ring {
+    0% {
+      transform: scale(0.75);
+      opacity: 0.58;
+    }
+    100% {
+      transform: scale(1.9);
+      opacity: 0;
+    }
+  }
+
+  @keyframes hd-envelope-tilt {
+    0% {
+      transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+    45% {
+      transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+    100% {
+      transform: translate3d(2px, -1.5px, 0) rotate(7deg);
+    }
+  }
+
+  @keyframes hd-envelope-flap {
+    0% {
+      transform: rotateX(170deg);
+    }
+    55% {
+      transform: rotateX(0deg);
+    }
+    100% {
+      transform: rotateX(0deg);
+    }
+  }
+
+  @keyframes hd-phone-ring {
+    0%,
+    100% {
+      transform: rotate(0deg);
+    }
+    15% {
+      transform: rotate(-14deg);
+    }
+    30% {
+      transform: rotate(12deg);
+    }
+    45% {
+      transform: rotate(-10deg);
+    }
+    60% {
+      transform: rotate(8deg);
+    }
+    75% {
+      transform: rotate(0deg);
+    }
+  }
+
+  .animate-toast-enter {
+    animation: hd-toast-enter 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .animate-toast-progress {
+    transform-origin: left center;
+    animation: hd-toast-progress 3200ms linear forwards;
+  }
+
+  .animate-wa-ring-1 {
+    animation: hd-whatsapp-ring 920ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
+  }
+
+  .animate-wa-ring-2 {
+    animation: hd-whatsapp-ring 920ms cubic-bezier(0.22, 1, 0.36, 1) 280ms both;
+  }
+
+  .animate-envelope-send {
+    animation: hd-envelope-tilt 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .animate-envelope-flap {
+    transform-origin: 12px 6px;
+    animation: hd-envelope-flap 750ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .animate-phone-ring {
+    transform-origin: 50% 50%;
+    animation: hd-phone-ring 820ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  /* 3. Reservation Request — Setting your place at the table */
+  @keyframes hd-cloche-dome {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, -11px, 0);
+      stroke-dashoffset: 68;
+    }
+    45% {
+      opacity: 1;
+      stroke-dashoffset: 0;
+      transform: translate3d(0, -3px, 0);
+    }
+    100% {
+      opacity: 1;
+      stroke-dashoffset: 0;
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes hd-cloche-tray {
+    from {
+      opacity: 0;
+      stroke-dashoffset: 38;
+    }
+    to {
+      opacity: 1;
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes hd-border-shimmer {
+    0% {
+      transform: translate3d(-120%, 0, 0);
+      opacity: 0;
+    }
+    18% {
+      opacity: 1;
+    }
+    82% {
+      opacity: 1;
+    }
+    100% {
+      transform: translate3d(120%, 0, 0);
+      opacity: 0;
+    }
+  }
+
+  @keyframes hd-copy-check {
+    from {
+      stroke-dashoffset: 24;
+      opacity: 0;
+    }
+    25% {
+      opacity: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+      opacity: 1;
+    }
+  }
+
+  .animate-cloche-dome {
+    stroke-dasharray: 68;
+    animation: hd-cloche-dome 760ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+  }
+
+  .animate-cloche-tray {
+    stroke-dasharray: 38;
+    animation: hd-cloche-tray 520ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+  }
+
+  .animate-border-shimmer {
+    animation: hd-border-shimmer 1100ms cubic-bezier(0.22, 1, 0.36, 1) 360ms both;
+  }
+
+  .animate-copy-check {
+    stroke-dasharray: 24;
+    stroke-dashoffset: 24;
+    animation: hd-copy-check 360ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

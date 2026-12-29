@@ -18,6 +18,7 @@ import { MagneticButton } from './MagneticButton';
 import { Reveal } from './Reveal';
 import { SectionHeader } from './SectionHeader';
 import { TiltCard } from './TiltCard';
+import type { LiveSpecialStock } from '../lib/api';
 
 type SortOption = 'featured' | 'price-asc' | 'price-desc';
 type ViewMode = 'showcase' | 'grid';
@@ -82,12 +83,14 @@ interface SpecialsSectionProps {
   onAddDishNote: (dishName: string) => void;
   notedDishes: string[];
   onInspectSpecial: (special: SpecialItem) => void;
+  specialStock?: Record<string, LiveSpecialStock>;
 }
 
 export function SpecialsSection({
   onAddDishNote,
   notedDishes,
   onInspectSpecial,
+  specialStock,
 }: SpecialsSectionProps) {
   const [filter, setFilter] = useState<CuisineFilter>('all');
   const [sortBy, setSortBy] = useState<SortOption>('featured');
@@ -692,7 +695,12 @@ export function SpecialsSection({
                                 </span>
                               </div>
                               <div className="mt-0.5 flex items-center justify-between gap-2 text-[11.5px] text-[#655e57]">
-                                <span>{special.cuisineLabel}</span>
+                                <span>
+                                  {special.cuisineLabel}
+                                  {specialStock?.[special.id] && !specialStock[special.id].isAvailable
+                                    ? ' · Sold out today'
+                                    : ''}
+                                </span>
                                 {isNoted && (
                                   <span className="inline-flex items-center gap-1 font-medium text-[#9a4f36]">
                                     <Check className="h-3 w-3" aria-hidden="true" />
@@ -860,7 +868,16 @@ export function SpecialsSection({
                     </div>
 
                     <p className="mt-3 text-xs text-[#8d847c] sm:text-right">
-                      Estimated price — confirm availability with our team.
+                      {(() => {
+                        const live = specialStock?.[activeSpecial.id];
+                        if (!live) {
+                          return 'Estimated price — confirm availability with our team.';
+                        }
+                        if (!live.isAvailable || live.remainingPortions <= 0) {
+                          return 'Currently sold out for today — ask our team about next prep or alternatives.';
+                        }
+                        return `Estimated price · ${live.remainingPortions} of ${live.dailyPrepLimit} portions available today.`;
+                      })()}
                     </p>
                   </div>
                 </div>
@@ -921,6 +938,11 @@ export function SpecialsSection({
                       <div className="mt-4 flex items-center justify-between gap-3 border-t border-[#2b2622]/8 pt-3 text-xs text-[#8d847c]">
                         <span className="truncate font-medium">
                           {special.cuisineLabel} kitchen
+                          {specialStock?.[special.id] &&
+                          (!specialStock[special.id].isAvailable ||
+                            specialStock[special.id].remainingPortions <= 0)
+                            ? ' · Sold out'
+                            : ''}
                         </span>
                         <div className="flex items-center gap-3 shrink-0">
                           <button
