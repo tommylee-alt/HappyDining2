@@ -178,12 +178,41 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
     }
   };
 
+  const handleQuickPasswordReset = async () => {
+    const targetEmail = email.trim();
+    if (!targetEmail) {
+      setMode('reset');
+      return;
+    }
+    setLocalError(null);
+    setLocalErrorCode(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      await sendPasswordReset(targetEmail);
+      setMessage(
+        `Password link sent to ${targetEmail}. Check your inbox (and spam folder) to set your password, then sign in here.`,
+      );
+      setMode('login');
+    } catch (err) {
+      const formatted = formatAuthError(err, 'Could not send password reset email.');
+      setLocalError(formatted.message);
+      setLocalErrorCode(formatted.code);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const consoleHelpLink =
     localErrorCode === 'auth/operation-not-allowed'
       ? { href: FIREBASE_PROVIDERS_URL, label: 'Enable sign-in providers in Firebase Console' }
       : localErrorCode === 'auth/unauthorized-domain'
         ? { href: FIREBASE_SETTINGS_URL, label: 'Add authorized domain in Firebase Console' }
         : null;
+
+  const isExistingAccountError =
+    localErrorCode === 'auth/email-already-in-use' ||
+    localErrorCode === 'auth/account-exists-with-different-credential';
 
   return (
     <div className={isDark ? 'dark' : ''}>
@@ -222,7 +251,7 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
             </div>
 
             {(authError || localError) && (
-              <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/40 dark:border-rose-900 px-3.5 py-2.5 text-sm text-rose-800 dark:text-rose-200 space-y-1.5">
+              <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/40 dark:border-rose-900 px-3.5 py-2.5 text-sm text-rose-800 dark:text-rose-200 space-y-2">
                 <p>{localError || authError}</p>
                 {consoleHelpLink && (
                   <a
@@ -234,6 +263,26 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
                     {consoleHelpLink.label}
                     <ExternalLink className="w-3 h-3" />
                   </a>
+                )}
+                {isExistingAccountError && !firebaseUserEmail && (
+                  <div className="flex flex-wrap gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleGoogle()}
+                      className="px-2.5 py-1.5 rounded-lg bg-espresso text-cream dark:bg-terracotta text-xs font-medium cursor-pointer disabled:opacity-60"
+                    >
+                      Sign in with Google
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleQuickPasswordReset()}
+                      className="px-2.5 py-1.5 rounded-lg border border-rose-300 dark:border-rose-700 text-xs font-medium hover:bg-rose-100/70 dark:hover:bg-rose-900/40 cursor-pointer disabled:opacity-60"
+                    >
+                      Email me a password link
+                    </button>
+                  </div>
                 )}
               </div>
             )}
@@ -381,8 +430,8 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
                   {(
                     [
                       ['login', 'Sign in'],
-                      ['register', 'Set password'],
-                      ['reset', 'Reset'],
+                      ['register', 'Create account'],
+                      ['reset', 'Reset password'],
                     ] as const
                   ).map(([id, label]) => (
                     <button
@@ -399,6 +448,12 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
                     </button>
                   ))}
                 </div>
+
+                {mode === 'register' && (
+                  <p className="text-xs text-stone dark:text-stone-400">
+                    For brand-new emails only. Already have an account? Click <strong>Continue with Google</strong> or use <strong>Reset password</strong>.
+                  </p>
+                )}
 
                 <form onSubmit={handleEmailSubmit} className="space-y-3">
                   {mode === 'register' && (
