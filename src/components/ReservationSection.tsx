@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
-import { Copy, Loader2, Mail, Phone, X } from 'lucide-react';
+import { Copy, Check, Loader2, Mail, MessageCircle, MessageSquareText, Phone, X } from 'lucide-react';
 import {
   RESTAURANT,
   TABLE_OPTIONS,
@@ -10,12 +10,14 @@ import {
 import { Reveal } from './Reveal';
 import { MagneticButton } from './MagneticButton';
 import type { ContactChannel } from './ContactToast';
+import { AutoResponseReceiptCard } from './AutoResponseReceiptCard';
 import {
   RequestError,
   createIdempotencyKey,
   createReservationHoldRequest,
   fetchAvailability,
   recordReservationHandoff,
+  type AutoResponseReceipt,
   type AvailabilityResponse,
   type ConflictSuggestions,
   type TableTierId,
@@ -32,6 +34,7 @@ interface ConfirmedRequest {
   confirmationCode?: string;
   tableCode?: string;
   holdExpiresAt?: string | null;
+  autoResponses?: AutoResponseReceipt[];
 }
 
 function getTierIdFromValue(value: string): TableTierId {
@@ -64,6 +67,19 @@ export function ReservationSection({
   const [phone, setPhone] = useState('');
   const [table, setTable] = useState('');
   const [notes, setNotes] = useState('');
+  const [notifyChannels, setNotifyChannels] = useState<Array<'sms' | 'whatsapp' | 'email'>>([
+    'sms',
+    'whatsapp',
+    'email',
+  ]);
+
+  const toggleNotifyChannel = (channel: 'sms' | 'whatsapp' | 'email') => {
+    setNotifyChannels((prev) =>
+      prev.includes(channel)
+        ? prev.filter((item) => item !== channel)
+        : [...prev, channel],
+    );
+  };
 
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
@@ -224,6 +240,7 @@ export function ReservationSection({
           startTime: time,
           source: 'web',
           dietaryNotes: combinedNotes || undefined,
+          notifyChannels,
         },
         idempotencyKeyRef.current,
       );
@@ -248,6 +265,7 @@ export function ReservationSection({
       confirmationCode: savedHold?.confirmationCode,
       tableCode: savedHold?.tableCode,
       holdExpiresAt: savedHold?.holdExpiresAt,
+      autoResponses: savedHold?.autoResponses ?? [],
     };
 
     const formData = new FormData();
@@ -352,6 +370,7 @@ export function ReservationSection({
           startTime: time,
           source: 'whatsapp',
           dietaryNotes: combinedNotes || undefined,
+          notifyChannels,
         },
         idempotencyKeyRef.current,
       );
@@ -384,6 +403,7 @@ export function ReservationSection({
       confirmationCode: savedHold?.confirmationCode,
       tableCode: savedHold?.tableCode,
       holdExpiresAt: savedHold?.holdExpiresAt,
+      autoResponses: savedHold?.autoResponses ?? [],
     });
     onContactAction?.('whatsapp');
     setStatusMessage({
@@ -576,8 +596,21 @@ export function ReservationSection({
                         : 'Review the pre-filled WhatsApp message and tap Send. Our team will confirm availability shortly.'}
                   </p>
 
+                  {confirmedRequest.autoResponses && confirmedRequest.autoResponses.length > 0 && (
+                    <div
+                      style={{ animationDelay: `${480 + confirmedRows.length * 80}ms` }}
+                      className="animate-note-line-in"
+                    >
+                      <AutoResponseReceiptCard
+                        receipts={confirmedRequest.autoResponses}
+                        tone="dark"
+                        heading="Auto-responses prepared"
+                      />
+                    </div>
+                  )}
+
                   <div
-                    style={{ animationDelay: `${500 + confirmedRows.length * 80}ms` }}
+                    style={{ animationDelay: `${520 + confirmedRows.length * 80}ms` }}
                     className="animate-note-line-in mt-5 flex items-center justify-between gap-3 border-t border-white/10 pt-4"
                   >
                     <button
@@ -870,10 +903,9 @@ export function ReservationSection({
                           Open EAT times for {guests || 2} {Number(guests) === 1 ? 'guest' : 'guests'}
                           {table ? ` (${getTierIdFromValue(table).toUpperCase()})` : ''}
                         </p>
-                        <div className="mt-2 flex flex-wrap gap-1.5">
+                        <div className="mt-2 flex max-h-[148px] flex-wrap gap-1.5 overflow-y-auto pr-1">
                           {availability.slots
                             .filter((s) => !s.inPast)
-                            .slice(0, 12)
                             .map((slot) => {
                               const active = slot.time === time;
                               return (
@@ -885,7 +917,7 @@ export function ReservationSection({
                                     clearConfirmedIfEditing();
                                     setTime(slot.time);
                                   }}
-                                  className={`rounded-md border px-2.5 py-1.5 text-xs tabular-nums transition-colors ${
+                                  className={`min-h-[34px] rounded-md border px-2.5 py-1.5 text-xs tabular-nums transition-colors ${
                                     active
                                       ? 'border-[#3b2c25] bg-[#3b2c25] font-medium text-[#faf8f3]'
                                       : slot.isAvailable
@@ -1026,6 +1058,44 @@ export function ReservationSection({
                   className="motion-input rounded-md border border-[#2b2622]/18 bg-white px-3.5 py-2.5 text-[15px] text-[#2b2622] placeholder:text-[#8d847c]"
                 />
               </label>
+
+              <fieldset className="mt-5">
+                <legend className="text-sm font-medium text-[#2b2622]">
+                  Automatic confirmation channels
+                </legend>
+                <p className="mt-0.5 text-xs text-[#655e57]">
+                  Receive your hold reference and seating updates via SMS, WhatsApp, and Email.
+                </p>
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  {(
+                    [
+                      { id: 'sms', label: 'SMS', Icon: MessageSquareText },
+                      { id: 'whatsapp', label: 'WhatsApp', Icon: MessageCircle },
+                      { id: 'email', label: 'Email', Icon: Mail },
+                    ] as const
+                  ).map(({ id, label, Icon }) => {
+                    const checked = notifyChannels.includes(id);
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={checked}
+                        onClick={() => toggleNotifyChannel(id)}
+                        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors ${
+                          checked
+                            ? 'border-[#9a4f36] bg-[#f4e7de] text-[#2b2622]'
+                            : 'border-[#2b2622]/15 bg-white text-[#655e57] hover:border-[#2b2622]/35'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 text-[#9a4f36]" aria-hidden="true" />
+                        {label}
+                        {checked && <Check className="h-3 w-3 text-[#9a4f36]" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
             </div>
 
             {/* Actions */}

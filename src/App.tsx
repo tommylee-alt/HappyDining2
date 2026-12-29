@@ -9,6 +9,7 @@ import {
   Copy,
   MapPin,
   Plus,
+  ShoppingBag,
 } from 'lucide-react';
 import {
   FAQS,
@@ -38,11 +39,15 @@ import {
 import { registerUnifiedScrollMotion } from './lib/motion';
 import {
   fetchLiveCatalog,
+  fetchSiteConfig,
   logSupportInquiry,
   type LiveMenuStock,
   type LiveSpecialStock,
+  type PublicSiteConfig,
 } from './lib/api';
 import { StaffConsole } from './components/StaffConsole';
+import { QuickInquiryCard } from './components/QuickInquiryCard';
+import { OrderDrawer } from './components/OrderDrawer';
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -58,9 +63,12 @@ export default function App() {
   );
   const [specialStock, setSpecialStock] = useState<Record<string, LiveSpecialStock>>({});
   const [menuStock, setMenuStock] = useState<Record<string, LiveMenuStock>>({});
+  const [siteConfig, setSiteConfig] = useState<PublicSiteConfig | null>(null);
+  const [showOrderDrawer, setShowOrderDrawer] = useState(false);
 
   const refreshCatalog = async () => {
-    const catalog = await fetchLiveCatalog();
+    const [catalog, config] = await Promise.all([fetchLiveCatalog(), fetchSiteConfig()]);
+    if (config) setSiteConfig(config);
     if (!catalog) return;
     const sMap: Record<string, LiveSpecialStock> = {};
     for (const s of catalog.chefsSpecials) sMap[s.id] = s;
@@ -312,8 +320,37 @@ export default function App() {
           }
           void refreshCatalog();
         }}
-        onCatalogUpdated={() => void refreshCatalog()}
       />
+    );
+  }
+
+  if (siteConfig?.maintenanceMode) {
+    return (
+      <div className="min-h-screen bg-[#faf8f3] text-[#2b2622] flex flex-col items-center justify-center p-6 text-center">
+        <BrandMark />
+        <h1 className="font-display text-4xl mt-6">{siteConfig.restaurantName || RESTAURANT.name}</h1>
+        <p className="mt-3 max-w-md text-[#655e57] leading-relaxed">
+          {siteConfig.maintenanceMessage}
+        </p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <a
+            href={RESTAURANT.phoneHref}
+            className="px-5 py-2.5 rounded-md bg-[#3b2c25] text-[#faf8f3] text-sm font-medium"
+          >
+            Call {siteConfig.phoneDisplay || RESTAURANT.phoneDisplay}
+          </a>
+          <button
+            type="button"
+            onClick={() => {
+              window.history.replaceState(null, '', '#staff');
+              setShowStaffConsole(true);
+            }}
+            className="px-5 py-2.5 rounded-md border border-[#2b2622]/20 text-sm font-medium cursor-pointer"
+          >
+            Staff &amp; Owner Console
+          </button>
+        </div>
+      </div>
     );
   }
 
@@ -327,6 +364,12 @@ export default function App() {
       >
         Skip to main content
       </a>
+
+      {siteConfig?.announcementBanner?.trim() && (
+        <div className="bg-[#3b2c25] text-[#faf8f3] text-center text-xs py-2 px-4 tracking-wide">
+          {siteConfig.announcementBanner}
+        </div>
+      )}
 
       <Header />
 
@@ -470,7 +513,7 @@ export default function App() {
 
           {/* Clean full-width quiet details bar */}
           <div className="relative z-10 border-y border-[#2b2622]/10 bg-[#f4f0e8]">
-            <div className="mx-auto grid max-w-[1280px] grid-cols-2 gap-6 px-5 py-5 sm:px-8 lg:grid-cols-4 lg:px-12">
+            <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-4 px-5 py-5 min-[420px]:grid-cols-2 min-[420px]:gap-6 sm:px-8 lg:grid-cols-4 lg:px-12">
               <div>
                 <p className="text-xs text-[#655e57]">Location</p>
                 <p className="mt-0.5 text-sm font-medium text-[#2b2622]">
@@ -862,77 +905,87 @@ export default function App() {
         {/* Share your experience / Rating */}
         <RatingSection onContactAction={triggerContactToast} />
 
-        {/* Questions or feedback strip */}
+        {/* Questions or feedback strip + Instant Auto-Response Inquiry Form */}
         <section
           id="feedback"
-          className="gsap-section-curve border-t border-[#2b2622]/10 bg-[#f4f0e8] py-16 lg:py-20"
+          className="gsap-section-curve border-t border-[#2b2622]/10 bg-[#f4f0e8] py-16 lg:py-24"
         >
-          <div
-            data-motion-stagger
-            className="mx-auto grid max-w-[1280px] grid-cols-1 gap-8 px-5 sm:px-8 lg:grid-cols-12 lg:items-center lg:px-12"
-          >
-            <div className="lg:col-span-6">
-              <p
-                data-motion-item
-                className="text-[13px] font-medium tracking-wide text-[#9a4f36]"
-              >
-                We&apos;re here to help
-              </p>
-              <h2 className="font-display mt-2 text-[clamp(1.9rem,3vw,2.6rem)] font-medium leading-[1.12] tracking-tight text-[#2b2622]">
-                <span className="mask-line">
-                  <span className="gsap-mask-reveal block">
-                    Questions or <em className="italic text-[#9a4f36]">feedback?</em>
-                  </span>
-                </span>
-              </h2>
-              <p
-                data-motion-item
-                className="mt-3 max-w-md text-[15px] leading-relaxed text-[#655e57]"
-              >
-                Call or message our team about your visit, dietary needs, or a
-                special request.
-              </p>
-            </div>
-
+          <div className="mx-auto max-w-[1280px] px-5 sm:px-8 lg:px-12">
             <div
-              data-motion-item
-              className="flex flex-col items-start gap-4 lg:col-span-6 lg:items-end"
+              data-motion-stagger
+              className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-start lg:gap-12"
             >
-              <div className="flex flex-wrap items-center gap-3">
-                <MagneticButton strength={0.2}>
-                  <a
-                    href={`https://wa.me/${RESTAURANT.whatsappNumber}?text=${encodeURIComponent(
-                      "Hello Happy Dining, I'd like to share some feedback.",
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => triggerContactToast('whatsapp')}
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-[#3b2c25] px-5 py-2.5 text-sm font-medium text-[#faf8f3] transition-colors hover:bg-[#9a4f36] active:scale-[0.97] whitespace-nowrap shrink-0"
-                  >
-                    Message us on WhatsApp
-                  </a>
-                </MagneticButton>
-                <MagneticButton strength={0.18}>
-                  <a
-                    href={RESTAURANT.phoneHref}
-                    onClick={() => triggerContactToast('phone')}
-                    className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#2b2622]/18 bg-[#faf8f3] px-5 py-2.5 text-sm font-medium tabular-nums text-[#2b2622] transition-colors hover:border-[#9a4f36] hover:text-[#9a4f36] whitespace-nowrap shrink-0"
-                  >
-                    Call {RESTAURANT.phoneDisplay}
-                  </a>
-                </MagneticButton>
-              </div>
-              <div className="flex flex-col gap-1 text-sm text-[#655e57] lg:items-end">
-                <a
-                  href={`mailto:${RESTAURANT.email}`}
-                  onClick={() => triggerContactToast('email')}
-                  className="motion-link-underline font-medium text-[#2b2622] transition-colors hover:text-[#9a4f36]"
+              <div className="lg:col-span-5">
+                <p
+                  data-motion-item
+                  className="text-[13px] font-medium tracking-wide text-[#9a4f36]"
                 >
-                  Email {RESTAURANT.email}
-                </a>
-                <p className="text-xs">
-                  Our team will reply by email or WhatsApp during opening hours.
+                  We&apos;re here to help
                 </p>
+                <h2 className="font-display mt-2 text-[clamp(1.9rem,3vw,2.6rem)] font-medium leading-[1.12] tracking-tight text-[#2b2622]">
+                  <span className="mask-line">
+                    <span className="gsap-mask-reveal block">
+                      Questions or <em className="italic text-[#9a4f36]">feedback?</em>
+                    </span>
+                  </span>
+                </h2>
+                <p
+                  data-motion-item
+                  className="mt-3 max-w-md text-[15px] leading-relaxed text-[#655e57]"
+                >
+                  Reach out directly or send a quick inquiry for an instant
+                  automatic reply across SMS, WhatsApp, or Email.
+                </p>
+
+                <div data-motion-item className="mt-6 flex flex-wrap items-center gap-2.5">
+                  <MagneticButton strength={0.2}>
+                    <a
+                      href={`https://wa.me/${RESTAURANT.whatsappNumber}?text=${encodeURIComponent(
+                        "Hello Happy Dining, I'd like to share some feedback.",
+                      )}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => triggerContactToast('whatsapp')}
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-md bg-[#3b2c25] px-4 py-2.5 text-sm font-medium text-[#faf8f3] transition-colors hover:bg-[#9a4f36] active:scale-[0.97] whitespace-nowrap shrink-0"
+                    >
+                      Message us on WhatsApp
+                    </a>
+                  </MagneticButton>
+                  <MagneticButton strength={0.18}>
+                    <a
+                      href={RESTAURANT.phoneHref}
+                      onClick={() => triggerContactToast('phone')}
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#2b2622]/18 bg-[#faf8f3] px-4 py-2.5 text-sm font-medium tabular-nums text-[#2b2622] transition-colors hover:border-[#9a4f36] hover:text-[#9a4f36] whitespace-nowrap shrink-0"
+                    >
+                      Call {RESTAURANT.phoneDisplay}
+                    </a>
+                  </MagneticButton>
+                  <a
+                    href={`sms:${RESTAURANT.phoneHref.replace('tel:', '')}?body=${encodeURIComponent(
+                      'Hello Happy Dining, I have a quick question.',
+                    )}`}
+                    onClick={() => triggerContactToast('sms')}
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-[#2b2622]/18 bg-[#faf8f3] px-4 py-2.5 text-sm font-medium text-[#2b2622] transition-colors hover:border-[#9a4f36] hover:text-[#9a4f36] whitespace-nowrap shrink-0"
+                  >
+                    Send an SMS
+                  </a>
+                </div>
+                <div data-motion-item className="mt-4 flex flex-col gap-1 text-sm text-[#655e57]">
+                  <a
+                    href={`mailto:${RESTAURANT.email}`}
+                    onClick={() => triggerContactToast('email')}
+                    className="motion-link-underline w-fit break-all font-medium text-[#2b2622] transition-colors hover:text-[#9a4f36]"
+                  >
+                    Email {RESTAURANT.email}
+                  </a>
+                  <p className="text-xs">
+                    Our team replies by SMS, WhatsApp, or email during opening hours.
+                  </p>
+                </div>
+              </div>
+
+              <div data-motion-item className="lg:col-span-7">
+                <QuickInquiryCard />
               </div>
             </div>
           </div>
@@ -1122,6 +1175,15 @@ export default function App() {
                 >
                   Chat on WhatsApp
                 </a>
+                <a
+                  href={`sms:${RESTAURANT.phoneHref.replace('tel:', '')}?body=${encodeURIComponent(
+                    'Hello Happy Dining',
+                  )}`}
+                  onClick={() => triggerContactToast('sms')}
+                  className="motion-link-underline transition-colors hover:text-[#faf8f3]"
+                >
+                  Send an SMS
+                </a>
               </div>
             </div>
 
@@ -1198,6 +1260,23 @@ export default function App() {
       <ContactToast
         toast={contactToast}
         onDismiss={() => setContactToast(null)}
+      />
+
+      <button
+        type="button"
+        onClick={() => setShowOrderDrawer(true)}
+        className="fixed bottom-5 right-5 z-40 inline-flex items-center gap-2 rounded-full bg-[#3b2c25] text-[#faf8f3] px-4 py-3 text-sm font-medium shadow-[0_12px_28px_rgba(43,38,34,0.28)] hover:bg-[#9a4f36] transition-colors cursor-pointer"
+        aria-label="Order online"
+      >
+        <ShoppingBag className="w-4 h-4 text-[#e5a88d]" />
+        <span>Order online</span>
+      </button>
+
+      <OrderDrawer
+        open={showOrderDrawer}
+        onClose={() => setShowOrderDrawer(false)}
+        menuStock={menuStock}
+        specialStock={specialStock}
       />
     </div>
   );

@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import type { StaffRole } from '../db/schema.ts';
+import { hasPermission, type PermissionKey } from '../lib/permissions.ts';
 import { upsertUserAndLoadStaff, type VerifiedStaffProfile } from '../db/users.ts';
 
 export interface AuthRequest extends Request {
@@ -35,39 +36,97 @@ export const requireAuth = async (
   }
 };
 
+async function attachVerifiedStaff(req: AuthRequest, res: Response): Promise<VerifiedStaffProfile | null> {
+  if (!req.user?.uid || !req.user.email) {
+    res.status(401).json({ error: 'Verified email account required.' });
+    return null;
+  }
+
+  const sessionKey = req.header('X-Session-Key');
+  const { staff, sessionRevoked } = await upsertUserAndLoadStaff(
+    req.user.uid,
+    req.user.email,
+    req.user.name,
+    {
+      emailVerified: Boolean(req.user.email_verified),
+      session: sessionKey
+        ? {
+            sessionKey,
+            userAgent: req.header('User-Agent') ?? null,
+            ipAddress: req.ip ?? null,
+          }
+        : undefined,
+    },
+  );
+
+  if (sessionRevoked) {
+    res.status(401).json({
+      error: 'This session has been revoked. Please sign in again.',
+      code: 'SESSION_REVOKED',
+    });
+    return null;
+  }
+
+  if (!staff) {
+    res.status(403).json({
+      error: 'This account does not have active staff access for Happy Dining.',
+    });
+    return null;
+  }
+
+  req.staff = staff;
+  return staff;
+}
+
 export const requireStaff = (allowedRoles?: StaffRole[]) => {
   return async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
     try {
-      if (!req.user?.uid || !req.user.email) {
-        res.status(401).json({ error: 'Verified email account required.' });
-        return;
-      }
+      const staff = await attachVerifiedStaff(req, res);
+      if (!staff) return;
 
-      const { staff } = await upsertUserAndLoadStaff(
-        req.user.uid,
-        req.user.email,
-        req.user.name,
-      );
-
-      if (!staff) {
-        res.status(403).json({
-          error: 'This account does not have active staff access for Happy Dining.',
-        });
-        return;
-      }
-
-      if (allowedRoles && !allowedRoles.includes(staff.role)) {
+      if (
+        allowedRoles &&
+        !staff.isPrimaryOwner &&
+        staff.role !== 'owner' &&
+        !allowedRoles.includes(staff.role)
+      ) {
         res.status(403).json({
           error: 'Your staff role does not have permission for this action.',
         });
         return;
       }
 
-      req.staff = staff;
       next();
     } catch (error) {
       console.error('Staff authorization check failed:', error);
       res.status(500).json({ error: 'Unable to verify staff permissions right now.' });
+    }
+  };
+};
+
+export const requirePermission = (permission: PermissionKey | PermissionKey[]) => {
+  const required = Array.isArray(permission) ? permission : [permission];
+  return async (req: AuthRequest, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const staff = await attachVerifiedStaff(req, res);
+      if (!staff) return;
+
+      if (
+        staff.isPrimaryOwner ||
+        staff.role === 'owner' ||
+        required.some((perm) => hasPermission(staff.permissions, perm))
+      ) {
+        next();
+        return;
+      }
+
+      res.status(403).json({
+        error: 'You do not have permission to perform this action.',
+        requiredPermission: required[0],
+      });
+    } catch (error) {
+      console.error('Permission check failed:', error);
+      res.status(500).json({ error: 'Unable to verify permissions right now.' });
     }
   };
 };

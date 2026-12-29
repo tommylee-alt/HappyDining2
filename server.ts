@@ -10,6 +10,8 @@ import {
   closures,
   feedbackReviews,
   menuItems,
+  notificationOutbox,
+  notificationTemplates,
   operatingHours,
   reservationEvents,
   reservations,
@@ -18,6 +20,8 @@ import {
   tables,
   type ClosureType,
   type ModerationStatus,
+  type NotificationChannel,
+  type NotificationPurpose,
   type ReservationSource,
   type ReservationStatus,
   type StaffRole,
@@ -25,8 +29,12 @@ import {
   type SupportStatus,
   type TableTier,
 } from './src/db/schema.ts';
-import { upsertUserAndLoadStaff, writeAuditLog } from './src/db/users.ts';
-import { requireAuth, requireStaff, type AuthRequest } from './src/middleware/auth.ts';
+import { dispatchAutoResponses } from './src/server/notifications.ts';
+import { getOwnerSetupState, upsertUserAndLoadStaff, writeAuditLog } from './src/db/users.ts';
+import { requireAuth, requirePermission, requireStaff, type AuthRequest } from './src/middleware/auth.ts';
+import { ownerAndHrRouter } from './src/server/ownerAndHr.ts';
+import { operationsRouter } from './src/server/operations.ts';
+import { emitStaffAlert } from './src/server/realtime.ts';
 import {
   ACTIVE_STATUSES,
   ApiError,
@@ -50,7 +58,35 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 app.set('trust proxy', 1);
-app.use(express.json({ limit: '250kb' }));
+
+// Strict CORS allowlist for separately hosted frontends (e.g., GitHub Pages)
+const allowedOrigins = (process.env['ALLOWED_ORIGINS'] ?? '')
+  .split(',')
+  .map((o) => o.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+app.use((req, res, next) => {
+  const origin = req.header('Origin');
+  if (origin && allowedOrigins.length > 0 && allowedOrigins.includes(origin.replace(/\/+$/, ''))) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Authorization, Content-Type, Accept, Idempotency-Key, X-Idempotency-Key, X-Session-Key',
+    );
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  }
+  if (req.method === 'OPTIONS') {
+    res.status(204).end();
+    return;
+  }
+  next();
+});
+
+app.use(express.json({ limit: '500kb' }));
+app.use('/api', ownerAndHrRouter);
+app.use('/api', operationsRouter);
 
 const bookingLimiter = createRateLimiter({
   windowMs: 10 * 60_000,
@@ -168,6 +204,51 @@ app.post('/api/reservations', bookingLimiter, async (req: Request, res: Response
       actorType: 'guest',
     });
 
+    const rawChannels = Array.isArray(body.notifyChannels) ? body.notifyChannels : ['sms', 'whatsapp', 'email'];
+    const channels = rawChannels.filter(
+      (c: unknown): c is NotificationChannel => c === 'sms' || c === 'whatsapp' || c === 'email',
+    );
+    const holdExpiryLabel = created.holdExpiresAt
+      ? new Date(created.holdExpiresAt).toLocaleTimeString('en-KE', {
+          timeZone: 'Africa/Nairobi',
+          hour: '2-digit',
+          minute: '2-digit',
+        })
+      : '';
+
+    const autoResponses =
+      created.idempotentReplay || channels.length === 0
+        ? []
+        : await dispatchAutoResponses({
+            purpose: 'reservation_hold',
+            channels,
+            recipientName: created.guestName,
+            phone: created.guestPhone,
+            email: created.guestEmail,
+            reservationId: created.id,
+            variables: {
+              confirmationCode: created.confirmationCode,
+              tableCode: created.tableCode,
+              tier: created.requestedTier.toUpperCase(),
+              partySize: created.partySize,
+              date: created.reservationDate,
+              time: created.startTime,
+              holdExpires: holdExpiryLabel,
+            },
+          });
+
+    if (!created.idempotentReplay) {
+      void emitStaffAlert({
+        category: 'reservation',
+        severity: created.requestedTier === 'vip' ? 'warning' : 'info',
+        title: `New ${created.requestedTier.toUpperCase()} reservation ${created.confirmationCode}`,
+        body: `${created.guestName} · ${created.partySize} guest(s) on ${created.reservationDate} at ${created.startTime} (${created.tableCode}).`,
+        targetRoles: ['owner', 'admin', 'manager', 'receptionist', 'waiter'],
+        entityType: 'reservation',
+        entityId: created.id,
+      });
+    }
+
     res.status(created.idempotentReplay ? 200 : 201).json({
       reservation: {
         confirmationCode: created.confirmationCode,
@@ -183,6 +264,7 @@ app.post('/api/reservations', bookingLimiter, async (req: Request, res: Response
         estimatedFeeKes: created.estimatedFeeKes,
         idempotentReplay: created.idempotentReplay,
       },
+      autoResponses,
     });
   } catch (error) {
     handleError(res, error, 'Unable to save your reservation request right now.');
@@ -254,6 +336,19 @@ app.post('/api/feedback', feedbackLimiter, async (req: Request, res: Response) =
       reservationId = match?.id ?? null;
     }
 
+    const guestEmail =
+      typeof body.guestEmail === 'string' && body.guestEmail.includes('@')
+        ? body.guestEmail.trim().slice(0, 120)
+        : null;
+    const guestPhone =
+      typeof body.guestPhone === 'string' && body.guestPhone.trim().length >= 6
+        ? body.guestPhone.trim().slice(0, 32)
+        : null;
+    const rawChannels = Array.isArray(body.notifyChannels) ? body.notifyChannels : ['sms', 'whatsapp', 'email'];
+    const channels = rawChannels.filter(
+      (c: unknown): c is NotificationChannel => c === 'sms' || c === 'whatsapp' || c === 'email',
+    );
+
     const [created] = await db
       .insert(feedbackReviews)
       .values({
@@ -271,7 +366,32 @@ app.post('/api/feedback', feedbackLimiter, async (req: Request, res: Response) =
         createdAt: feedbackReviews.createdAt,
       });
 
-    res.status(201).json({ review: created });
+    const autoResponses =
+      guestEmail || guestPhone
+        ? await dispatchAutoResponses({
+            purpose: rating >= 4 ? 'feedback_positive' : 'feedback_recovery',
+            channels,
+            recipientName: guestName || 'Valued Guest',
+            email: guestEmail,
+            phone: guestPhone,
+            feedbackId: created.id,
+            variables: { rating },
+          })
+        : [];
+
+    if (rating <= 3) {
+      void emitStaffAlert({
+        category: 'complaint',
+        severity: rating <= 2 ? 'urgent' : 'warning',
+        title: `Low guest rating received (${rating}/5★)`,
+        body: `${guestName || 'Guest'}: ${comment || 'No comment left.'}`.slice(0, 220),
+        targetRoles: ['owner', 'admin', 'manager'],
+        entityType: 'feedback_review',
+        entityId: created.id,
+      });
+    }
+
+    res.status(201).json({ review: created, autoResponses });
   } catch (error) {
     handleError(res, error, 'Unable to save your feedback right now.');
   }
@@ -282,7 +402,7 @@ app.post('/api/support', supportLimiter, async (req: Request, res: Response) => 
     const body = req.body ?? {};
     const channelRaw = String(body.channel ?? 'email').toLowerCase();
     const channel: SupportChannel =
-      channelRaw === 'whatsapp' || channelRaw === 'phone' ? channelRaw : 'email';
+      channelRaw === 'whatsapp' || channelRaw === 'phone' || channelRaw === 'sms' ? channelRaw : 'email';
     const subject =
       typeof body.subject === 'string' && body.subject.trim()
         ? body.subject.trim().slice(0, 160)
@@ -295,6 +415,27 @@ app.post('/api/support', supportLimiter, async (req: Request, res: Response) => 
       typeof body.guestName === 'string' ? body.guestName.trim().slice(0, 100) : null;
     const guestContact =
       typeof body.guestContact === 'string' ? body.guestContact.trim().slice(0, 120) : null;
+    const guestEmail =
+      typeof body.guestEmail === 'string' && body.guestEmail.includes('@')
+        ? body.guestEmail.trim().slice(0, 120)
+        : guestContact && guestContact.includes('@')
+          ? guestContact
+          : null;
+    const guestPhone =
+      typeof body.guestPhone === 'string' && body.guestPhone.trim().length >= 6
+        ? body.guestPhone.trim().slice(0, 32)
+        : guestContact && !guestContact.includes('@') && guestContact.length >= 6
+          ? guestContact
+          : null;
+    const purposeRaw = String(body.purpose ?? 'support_received');
+    const purpose: NotificationPurpose =
+      purposeRaw === 'dietary_inquiry' || purposeRaw === 'private_dining'
+        ? purposeRaw
+        : 'support_received';
+    const rawChannels = Array.isArray(body.notifyChannels) ? body.notifyChannels : ['sms', 'whatsapp', 'email'];
+    const channels = rawChannels.filter(
+      (c: unknown): c is NotificationChannel => c === 'sms' || c === 'whatsapp' || c === 'email',
+    );
     const confirmationCode =
       typeof body.confirmationCode === 'string' && body.confirmationCode.trim()
         ? body.confirmationCode.trim().toUpperCase().slice(0, 20)
@@ -317,7 +458,7 @@ app.post('/api/support', supportLimiter, async (req: Request, res: Response) => 
         subject,
         message,
         guestName: guestName || null,
-        guestContact: guestContact || null,
+        guestContact: guestContact || guestEmail || guestPhone || null,
         confirmationCode,
         reservationId,
         status: 'open',
@@ -329,7 +470,30 @@ app.post('/api/support', supportLimiter, async (req: Request, res: Response) => 
         createdAt: supportTickets.createdAt,
       });
 
-    res.status(201).json({ ticket });
+    const autoResponses =
+      guestEmail || guestPhone
+        ? await dispatchAutoResponses({
+            purpose,
+            channels,
+            recipientName: guestName || 'Guest',
+            email: guestEmail,
+            phone: guestPhone,
+            supportTicketId: ticket.id,
+            variables: { subject },
+          })
+        : [];
+
+    void emitStaffAlert({
+      category: 'complaint',
+      severity: purpose === 'private_dining' ? 'info' : 'warning',
+      title: `New ${channel.toUpperCase()} guest inquiry`,
+      body: `${guestName || 'Guest'} — ${subject}`.slice(0, 220),
+      targetRoles: ['owner', 'admin', 'manager', 'receptionist'],
+      entityType: 'support_ticket',
+      entityId: ticket.id,
+    });
+
+    res.status(201).json({ ticket, autoResponses });
   } catch (error) {
     handleError(res, error, 'Unable to log your inquiry right now.');
   }
@@ -343,16 +507,57 @@ app.get('/api/staff/me', requireAuth, async (req: AuthRequest, res: Response) =>
   try {
     const uid = req.user!.uid;
     const email = req.user!.email ?? '';
+    const emailVerified = Boolean(req.user!.email_verified);
+    const setup = await getOwnerSetupState();
+
     if (!email) {
-      res.status(403).json({ authenticated: true, isStaff: false, profile: null });
+      res.status(403).json({
+        authenticated: true,
+        isStaff: false,
+        emailVerified: false,
+        profile: null,
+        ownerSetup: {
+          isClaimed: setup.isClaimed,
+          authorizedEmail: setup.authorizedEmail,
+          ownerFullName: setup.ownerFullName,
+          tokenConfigured: Boolean(process.env['OWNER_SETUP_TOKEN']?.trim()),
+        },
+      });
       return;
     }
-    const { staff } = await upsertUserAndLoadStaff(uid, email, req.user!.name);
+
+    const sessionKey = req.header('X-Session-Key');
+    const { staff, sessionRevoked } = await upsertUserAndLoadStaff(uid, email, req.user!.name, {
+      emailVerified,
+      session: sessionKey
+        ? {
+            sessionKey,
+            userAgent: req.header('User-Agent') ?? null,
+            ipAddress: req.ip ?? null,
+          }
+        : undefined,
+    });
+
+    if (sessionRevoked) {
+      res.status(401).json({
+        error: 'This session has been revoked. Please sign in again.',
+        code: 'SESSION_REVOKED',
+      });
+      return;
+    }
+
     res.json({
       authenticated: true,
       isStaff: Boolean(staff),
       email,
+      emailVerified,
       profile: staff,
+      ownerSetup: {
+        isClaimed: setup.isClaimed,
+        authorizedEmail: setup.authorizedEmail,
+        ownerFullName: setup.ownerFullName,
+        tokenConfigured: Boolean(process.env['OWNER_SETUP_TOKEN']?.trim()),
+      },
     });
   } catch (error) {
     handleError(res, error, 'Unable to verify staff session.');
@@ -366,7 +571,7 @@ app.get('/api/staff/me', requireAuth, async (req: AuthRequest, res: Response) =>
 app.get(
   '/api/staff/dashboard',
   requireAuth,
-  requireStaff(['host', 'manager', 'kitchen', 'admin']),
+  requirePermission('dashboard.view'),
   async (req: AuthRequest, res: Response) => {
     try {
       await expireStaleHolds();
@@ -456,7 +661,7 @@ app.get(
 app.get(
   '/api/staff/reservations',
   requireAuth,
-  requireStaff(['host', 'manager', 'kitchen', 'admin']),
+  requirePermission('reservations.view'),
   async (req: AuthRequest, res: Response) => {
     try {
       await expireStaleHolds();
@@ -549,7 +754,7 @@ app.get(
 app.post(
   '/api/staff/reservations',
   requireAuth,
-  requireStaff(['host', 'manager', 'admin']),
+  requirePermission('reservations.manage'),
   async (req: AuthRequest, res: Response) => {
     try {
       const body = req.body ?? {};
@@ -597,7 +802,7 @@ app.post(
 app.patch(
   '/api/staff/reservations/:id',
   requireAuth,
-  requireStaff(['host', 'manager', 'admin']),
+  requirePermission('reservations.manage'),
   async (req: AuthRequest, res: Response) => {
     try {
       const id = Number(req.params.id);
@@ -635,7 +840,32 @@ app.patch(
         summary: `Updated ${updated.confirmationCode} → ${updated.status} (v${updated.version})`,
       });
 
-      res.json({ reservation: updated });
+      let autoResponses = [] as Awaited<ReturnType<typeof dispatchAutoResponses>>;
+      if (body.status === 'confirmed' || body.status === 'cancelled') {
+        const [tbl] = await db
+          .select({ tableCode: tables.tableCode })
+          .from(tables)
+          .where(eq(tables.id, updated.tableId))
+          .limit(1);
+        autoResponses = await dispatchAutoResponses({
+          purpose: body.status === 'confirmed' ? 'reservation_confirmed' : 'reservation_cancelled',
+          channels: ['sms', 'whatsapp', 'email'],
+          recipientName: updated.guestName,
+          phone: updated.guestPhone,
+          email: updated.guestEmail,
+          reservationId: updated.id,
+          variables: {
+            confirmationCode: updated.confirmationCode,
+            tableCode: tbl?.tableCode ?? '',
+            tier: updated.requestedTier.toUpperCase(),
+            partySize: updated.partySize,
+            date: updated.reservationDate,
+            time: updated.startTime,
+          },
+        });
+      }
+
+      res.json({ reservation: updated, autoResponses });
     } catch (error) {
       handleError(res, error, 'Unable to update reservation.');
     }
@@ -663,7 +893,7 @@ app.post(
 app.get(
   '/api/staff/menu',
   requireAuth,
-  requireStaff(['host', 'manager', 'kitchen', 'admin']),
+  requirePermission('menu.view'),
   async (_req: AuthRequest, res: Response) => {
     try {
       const [menuRows, specialRows] = await Promise.all([
@@ -918,7 +1148,7 @@ app.delete(
 app.get(
   '/api/staff/feedback',
   requireAuth,
-  requireStaff(['host', 'manager', 'admin']),
+  requirePermission('feedback.view'),
   async (_req: AuthRequest, res: Response) => {
     try {
       const rows = await db
@@ -981,7 +1211,7 @@ app.patch(
 app.get(
   '/api/staff/support',
   requireAuth,
-  requireStaff(['host', 'manager', 'admin']),
+  requirePermission('support.view'),
   async (_req: AuthRequest, res: Response) => {
     try {
       const rows = await db
@@ -1234,24 +1464,44 @@ app.get(
 app.post(
   '/api/staff/team',
   requireAuth,
-  requireStaff(['admin']),
+  requirePermission('employees.manage'),
   async (req: AuthRequest, res: Response) => {
     try {
       const body = req.body ?? {};
       const email = String(body.email ?? '').trim().toLowerCase();
       const displayName = String(body.displayName ?? '').trim().slice(0, 100);
-      const roleRaw = String(body.role ?? 'host');
+      const roleRaw = String(body.role ?? 'receptionist');
+      if (roleRaw === 'owner') {
+        res.status(403).json({ error: 'Owner privileges cannot be delegated via team management.' });
+        return;
+      }
       const role: StaffRole =
-        roleRaw === 'admin' || roleRaw === 'manager' || roleRaw === 'kitchen' ? roleRaw : 'host';
+        roleRaw === 'admin' ||
+        roleRaw === 'manager' ||
+        roleRaw === 'kitchen' ||
+        roleRaw === 'chef' ||
+        roleRaw === 'kitchen_staff' ||
+        roleRaw === 'waiter' ||
+        roleRaw === 'cashier' ||
+        roleRaw === 'inventory_manager' ||
+        roleRaw === 'receptionist'
+          ? roleRaw
+          : 'receptionist';
 
       if (!email.includes('@') || !displayName) {
         res.status(400).json({ error: 'Please provide a valid email and display name.' });
         return;
       }
 
+      const [existing] = await db.select().from(staffUsers).where(eq(staffUsers.email, email)).limit(1);
+      if (existing?.isPrimaryOwner) {
+        res.status(403).json({ error: 'The primary owner account cannot be modified.' });
+        return;
+      }
+
       const [member] = await db
         .insert(staffUsers)
-        .values({ email, displayName, role, isActive: true })
+        .values({ email, displayName, role, isActive: true, invitedBy: req.staff!.email })
         .onConflictDoUpdate({
           target: staffUsers.email,
           set: { displayName, role, isActive: true, updatedAt: new Date() },
@@ -1288,6 +1538,156 @@ app.get(
       res.json({ logs });
     } catch (error) {
       handleError(res, error, 'Unable to load audit logs.');
+    }
+  },
+);
+
+// Automatic response templates & outbox (SMS, WhatsApp, Email)
+app.post(
+  '/api/staff/reservations/:id/remind',
+  requireAuth,
+  requireStaff(['host', 'manager', 'admin']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = Number(req.params.id);
+      const [row] = await db
+        .select({
+          reservation: reservations,
+          tableCode: tables.tableCode,
+        })
+        .from(reservations)
+        .innerJoin(tables, eq(reservations.tableId, tables.id))
+        .where(eq(reservations.id, id))
+        .limit(1);
+
+      if (!row) {
+        res.status(404).json({ error: 'Reservation not found.' });
+        return;
+      }
+
+      const sent = await dispatchAutoResponses({
+        purpose: 'reservation_reminder',
+        channels: ['sms', 'whatsapp', 'email'],
+        recipientName: row.reservation.guestName,
+        phone: row.reservation.guestPhone,
+        email: row.reservation.guestEmail,
+        reservationId: row.reservation.id,
+        variables: {
+          confirmationCode: row.reservation.confirmationCode,
+          tableCode: row.tableCode,
+          tier: row.reservation.requestedTier.toUpperCase(),
+          partySize: row.reservation.partySize,
+          date: row.reservation.reservationDate,
+          time: row.reservation.startTime,
+        },
+      });
+
+      await writeAuditLog({
+        actorEmail: req.staff!.email,
+        actorRole: req.staff!.role,
+        action: 'reservation.reminder_queued',
+        entityType: 'reservation',
+        entityId: id,
+        summary: `Triggered ${sent.length} reminder message(s) for ${row.reservation.confirmationCode}`,
+      });
+
+      res.json({ autoResponses: sent });
+    } catch (error) {
+      handleError(res, error, 'Unable to trigger reminder messages.');
+    }
+  },
+);
+
+app.get(
+  '/api/staff/notifications/templates',
+  requireAuth,
+  requireStaff(['manager', 'admin']),
+  async (_req: AuthRequest, res: Response) => {
+    try {
+      const rows = await db
+        .select()
+        .from(notificationTemplates)
+        .orderBy(asc(notificationTemplates.purpose), asc(notificationTemplates.channel));
+      res.json({ templates: rows });
+    } catch (error) {
+      handleError(res, error, 'Unable to load auto-response templates.');
+    }
+  },
+);
+
+app.patch(
+  '/api/staff/notifications/templates/:id',
+  requireAuth,
+  requireStaff(['manager', 'admin']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const id = Number(req.params.id);
+      const body = req.body ?? {};
+      const updates: Partial<typeof notificationTemplates.$inferInsert> = {
+        updatedBy: req.staff!.email,
+        updatedAt: new Date(),
+      };
+      if (typeof body.isEnabled === 'boolean') updates.isEnabled = body.isEnabled;
+      if (typeof body.subjectTemplate === 'string') {
+        updates.subjectTemplate = body.subjectTemplate.trim().slice(0, 200) || null;
+      }
+      if (typeof body.bodyTemplate === 'string' && body.bodyTemplate.trim()) {
+        updates.bodyTemplate = body.bodyTemplate.trim().slice(0, 2000);
+      }
+
+      const [updated] = await db
+        .update(notificationTemplates)
+        .set(updates)
+        .where(eq(notificationTemplates.id, id))
+        .returning();
+
+      if (!updated) {
+        res.status(404).json({ error: 'Template not found.' });
+        return;
+      }
+
+      await writeAuditLog({
+        actorEmail: req.staff!.email,
+        actorRole: req.staff!.role,
+        action: 'notification.template_updated',
+        entityType: 'notification_template',
+        entityId: id,
+        summary: `Updated template ${updated.label} (${updated.isEnabled ? 'enabled' : 'paused'})`,
+      });
+
+      res.json({ template: updated });
+    } catch (error) {
+      handleError(res, error, 'Unable to update response template.');
+    }
+  },
+);
+
+app.get(
+  '/api/staff/notifications/outbox',
+  requireAuth,
+  requireStaff(['host', 'manager', 'admin']),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const channelFilter = typeof req.query.channel === 'string' ? req.query.channel : null;
+      const rows = await db
+        .select()
+        .from(notificationOutbox)
+        .where(
+          channelFilter && ['sms', 'whatsapp', 'email'].includes(channelFilter)
+            ? eq(notificationOutbox.channel, channelFilter as NotificationChannel)
+            : undefined,
+        )
+        .orderBy(desc(notificationOutbox.createdAt))
+        .limit(100);
+
+      res.json({
+        messages: rows.map((m) => ({
+          ...m,
+          recipientMasked: m.channel === 'email' ? maskEmail(m.recipient) : maskPhone(m.recipient),
+        })),
+      });
+    } catch (error) {
+      handleError(res, error, 'Unable to load auto-response outbox.');
     }
   },
 );

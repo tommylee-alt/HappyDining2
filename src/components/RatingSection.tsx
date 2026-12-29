@@ -7,11 +7,16 @@ import {
   type FormEvent,
   type MouseEvent,
 } from 'react';
-import { Copy, Star } from 'lucide-react';
+import { Check, Copy, Mail, MessageCircle, MessageSquareText, Star } from 'lucide-react';
 import { RESTAURANT } from '../data/restaurant';
 import { Reveal } from './Reveal';
 import type { ContactChannel } from './ContactToast';
-import { RequestError, submitGuestFeedback } from '../lib/api';
+import { AutoResponseReceiptCard } from './AutoResponseReceiptCard';
+import {
+  RequestError,
+  submitGuestFeedback,
+  type AutoResponseReceipt,
+} from '../lib/api';
 
 const RATING_LABELS = ['', 'Poor', 'Fair', 'Good', 'Very good', 'Excellent'];
 const STORAGE_KEY = 'happy_dining_last_review';
@@ -51,6 +56,14 @@ export function RatingSection({ onContactAction }: RatingSectionProps) {
   const [comment, setComment] = useState<string>(savedReview?.comment ?? '');
   const [guestName, setGuestName] = useState('');
   const [confirmationCode, setConfirmationCode] = useState('');
+  const [guestEmail, setGuestEmail] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
+  const [notifyChannels, setNotifyChannels] = useState<Array<'sms' | 'whatsapp' | 'email'>>([
+    'sms',
+    'whatsapp',
+    'email',
+  ]);
+  const [autoResponses, setAutoResponses] = useState<AutoResponseReceipt[]>([]);
   const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(
     null,
   );
@@ -59,6 +72,14 @@ export function RatingSection({ onContactAction }: RatingSectionProps) {
   const [sealedComment, setSealedComment] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const [persistedToDb, setPersistedToDb] = useState(false);
+
+  const toggleNotifyChannel = (channel: 'sms' | 'whatsapp' | 'email') => {
+    setNotifyChannels((prev) =>
+      prev.includes(channel)
+        ? prev.filter((item) => item !== channel)
+        : [...prev, channel],
+    );
+  };
 
   const sealTimerRef = useRef<number>(0);
 
@@ -141,15 +162,22 @@ export function RatingSection({ onContactAction }: RatingSectionProps) {
     }
 
     try {
-      await submitGuestFeedback({
+      const saved = await submitGuestFeedback({
         rating,
         comment: trimmedComment,
         guestName: guestName.trim() || undefined,
         confirmationCode: confirmationCode.trim().toUpperCase() || undefined,
+        guestEmail: guestEmail.trim() || undefined,
+        guestPhone: guestPhone.trim() || undefined,
+        notifyChannels:
+          guestEmail.trim() || guestPhone.trim() ? notifyChannels : undefined,
       });
       setPersistedToDb(true);
+      setAutoResponses(saved?.autoResponses ?? []);
       setGuestName('');
       setConfirmationCode('');
+      setGuestEmail('');
+      setGuestPhone('');
     } catch (err) {
       if (err instanceof RequestError && err.status === 429) {
         setPhase('idle');
@@ -158,6 +186,7 @@ export function RatingSection({ onContactAction }: RatingSectionProps) {
       }
       // If backend API is unavailable (e.g. static preview), keep WhatsApp/copy flow graceful
       setPersistedToDb(false);
+      setAutoResponses([]);
     }
 
     if (prefersReduced) {
@@ -176,6 +205,7 @@ export function RatingSection({ onContactAction }: RatingSectionProps) {
     setPhase('idle');
     setMessage(null);
     setCopied(false);
+    setAutoResponses([]);
   };
 
   const handleCopy = async () => {
@@ -344,6 +374,23 @@ export function RatingSection({ onContactAction }: RatingSectionProps) {
                   >
                     &ldquo;{sealedComment}&rdquo;
                   </blockquote>
+                )}
+
+                {autoResponses.length > 0 && (
+                  <div
+                    className="animate-note-line-in mx-auto max-w-md"
+                    style={{ animationDelay: '890ms' }}
+                  >
+                    <AutoResponseReceiptCard
+                      receipts={autoResponses}
+                      tone="light"
+                      heading={
+                        isPositiveRating
+                          ? 'Thank-you reply prepared'
+                          : 'Manager follow-up prepared'
+                      }
+                    />
+                  </div>
                 )}
 
                 <div
@@ -557,6 +604,76 @@ export function RatingSection({ onContactAction }: RatingSectionProps) {
                     className="motion-input rounded-md border border-[#2b2622]/15 bg-white px-3.5 py-2.5 text-[15px] text-[#2b2622] placeholder:text-[#8d847c]"
                   />
                 </label>
+
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <label className="motion-field flex flex-col gap-1.5">
+                    <span className="text-sm font-medium text-[#2b2622]">
+                      Email for reply{' '}
+                      <span className="text-xs font-normal text-[#655e57]">
+                        Optional
+                      </span>
+                    </span>
+                    <input
+                      type="email"
+                      value={guestEmail}
+                      onChange={(event) => setGuestEmail(event.target.value)}
+                      placeholder="you@example.com"
+                      className="motion-input min-h-[42px] rounded-md border border-[#2b2622]/15 bg-white px-3.5 text-[15px] text-[#2b2622] placeholder:text-[#8d847c]"
+                    />
+                  </label>
+                  <label className="motion-field flex flex-col gap-1.5">
+                    <span className="text-sm font-medium text-[#2b2622]">
+                      Phone / WhatsApp{' '}
+                      <span className="text-xs font-normal text-[#655e57]">
+                        Optional
+                      </span>
+                    </span>
+                    <input
+                      type="tel"
+                      value={guestPhone}
+                      onChange={(event) => setGuestPhone(event.target.value)}
+                      placeholder="+254 ..."
+                      className="motion-input min-h-[42px] rounded-md border border-[#2b2622]/15 bg-white px-3.5 text-[15px] tabular-nums text-[#2b2622] placeholder:text-[#8d847c]"
+                    />
+                  </label>
+                </div>
+
+                {(guestEmail.trim() || guestPhone.trim()) && (
+                  <fieldset className="mt-4">
+                    <legend className="text-xs font-medium text-[#4f4740]">
+                      Automatic reply via
+                    </legend>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {(
+                        [
+                          { id: 'sms', label: 'SMS', Icon: MessageSquareText },
+                          { id: 'whatsapp', label: 'WhatsApp', Icon: MessageCircle },
+                          { id: 'email', label: 'Email', Icon: Mail },
+                        ] as const
+                      ).map(({ id, label, Icon }) => {
+                        const checked = notifyChannels.includes(id);
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            role="checkbox"
+                            aria-checked={checked}
+                            onClick={() => toggleNotifyChannel(id)}
+                            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-medium transition-colors ${
+                              checked
+                                ? 'border-[#9a4f36] bg-white text-[#2b2622]'
+                                : 'border-[#2b2622]/15 bg-transparent text-[#655e57]'
+                            }`}
+                          >
+                            <Icon className="h-3.5 w-3.5 text-[#9a4f36]" aria-hidden="true" />
+                            {label}
+                            {checked && <Check className="h-3 w-3 text-[#9a4f36]" aria-hidden="true" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                )}
 
                 <div className="mt-6 flex flex-wrap items-center gap-3">
                   <button

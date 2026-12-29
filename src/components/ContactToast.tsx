@@ -1,8 +1,8 @@
 import { useEffect } from 'react';
-import { MessageCircle, X } from 'lucide-react';
+import { MessageCircle, MessageSquareText, X } from 'lucide-react';
 import { RESTAURANT } from '../data/restaurant';
 
-export type ContactChannel = 'whatsapp' | 'email' | 'phone';
+export type ContactChannel = 'whatsapp' | 'email' | 'phone' | 'sms';
 
 export interface ContactToastState {
   channel: ContactChannel;
@@ -18,6 +18,7 @@ const CHANNEL_COPY: Record<ContactChannel, string> = {
   whatsapp: 'Opening WhatsApp chat with Happy Dining…',
   email: 'Drafting your email to our team…',
   phone: `Ready to call ${RESTAURANT.phoneDisplay}…`,
+  sms: `Opening SMS to ${RESTAURANT.phoneDisplay}…`,
 };
 
 export function ContactToast({ toast, onDismiss }: ContactToastProps) {
@@ -36,9 +37,9 @@ export function ContactToast({ toast, onDismiss }: ContactToastProps) {
       key={toast.id}
       role="status"
       aria-live="polite"
-      className="animate-toast-enter fixed bottom-6 left-1/2 z-50 w-[min(92vw,420px)] overflow-hidden rounded-full border border-[#FAF7F2]/20 bg-[#2E211C] text-[#FAF7F2] shadow-[0_22px_50px_-16px_rgba(24,16,12,0.58)]"
+      className="animate-toast-enter fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-1/2 z-50 w-[min(92vw,420px)] -translate-x-1/2 overflow-hidden rounded-full border border-[#FAF7F2]/20 bg-[#2E211C] text-[#FAF7F2] shadow-[0_22px_50px_-16px_rgba(24,16,12,0.58)]"
     >
-      <div className="flex items-center gap-3.5 px-4 py-3 sm:px-5">
+      <div className="flex items-center gap-3 px-4 py-3 sm:gap-3.5 sm:px-5">
         {/* Unique micro-animated icon per contact channel */}
         <span className="relative flex h-8 w-8 shrink-0 items-center justify-center">
           {toast.channel === 'whatsapp' && (
@@ -55,6 +56,12 @@ export function ContactToast({ toast, onDismiss }: ContactToastProps) {
                 <MessageCircle className="h-4 w-4" strokeWidth={1.85} aria-hidden="true" />
               </span>
             </>
+          )}
+
+          {toast.channel === 'sms' && (
+            <span className="animate-sms-bubble relative flex h-8 w-8 items-center justify-center rounded-full bg-[#FAF7F2]/10 text-[#DFBA7B]">
+              <MessageSquareText className="h-4 w-4" strokeWidth={1.85} aria-hidden="true" />
+            </span>
           )}
 
           {toast.channel === 'email' && (
@@ -106,7 +113,7 @@ export function ContactToast({ toast, onDismiss }: ContactToastProps) {
           )}
         </span>
 
-        <p className="min-w-0 flex-1 truncate text-[13.5px] font-medium tracking-[0.01em] text-[#FAF7F2]">
+        <p className="min-w-0 flex-1 truncate text-[13px] font-medium tracking-[0.01em] text-[#FAF7F2] sm:text-[13.5px]">
           {CHANNEL_COPY[toast.channel]}
         </p>
 
@@ -114,7 +121,7 @@ export function ContactToast({ toast, onDismiss }: ContactToastProps) {
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss notification"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[#C9BBB0] transition-colors hover:bg-white/10 hover:text-[#FAF7F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBA7B]"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#C9BBB0] transition-colors hover:bg-white/10 hover:text-[#FAF7F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DFBA7B]"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </button>

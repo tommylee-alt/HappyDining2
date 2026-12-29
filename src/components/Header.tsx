@@ -108,15 +108,15 @@ export function Header() {
       }`}
     >
       <div
-        className={`mx-auto flex max-w-[1280px] items-center justify-between gap-8 px-5 transition-[height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] sm:px-8 lg:px-12 ${
-          scrolled ? 'h-[64px]' : 'h-[76px]'
+        className={`mx-auto flex max-w-[1280px] items-center justify-between gap-4 px-4 transition-[height] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] sm:px-6 lg:gap-8 lg:px-12 ${
+          scrolled ? 'h-[64px]' : 'h-[72px] sm:h-[76px]'
         }`}
       >
         <a
           href="#top"
           aria-label="Happy Dining home"
           style={{ animationDelay: '40ms' }}
-          className="animate-nav-in inline-flex items-center gap-2.5 font-display text-[1.35rem] font-semibold tracking-tight text-[#2b2622] transition-opacity duration-200 hover:opacity-80 whitespace-nowrap shrink-0"
+          className="animate-nav-in inline-flex items-center gap-2 font-display text-[1.2rem] font-semibold tracking-tight text-[#2b2622] transition-opacity duration-200 hover:opacity-80 whitespace-nowrap shrink-0 sm:gap-2.5 sm:text-[1.35rem]"
         >
           <BrandMark tone="light" />
           <span>
@@ -126,7 +126,7 @@ export function Header() {
 
         <nav
           aria-label="Main navigation"
-          className="hidden items-center gap-7 md:flex"
+          className="hidden items-center gap-4 md:flex lg:gap-7"
         >
           {PRIMARY_LINKS.map((link, index) => {
             const isActive = activeId === link.id;
@@ -190,7 +190,7 @@ export function Header() {
       {menuOpen && (
         <div
           id="mobile-nav"
-          className="animate-drawer-in border-t border-[#2b2622]/10 bg-[#faf8f3] px-5 pb-6 pt-3 md:hidden"
+          className="animate-drawer-in max-h-[calc(100dvh-64px)] overflow-y-auto overscroll-contain border-t border-[#2b2622]/10 bg-[#faf8f3] px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 md:hidden"
         >
           <nav aria-label="Mobile navigation" className="flex flex-col">
             {MOBILE_LINKS.map((link) => (

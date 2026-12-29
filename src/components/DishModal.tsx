@@ -49,14 +49,14 @@ export function DishModal({
       onClick={onClose}
     >
       <div
-        className="animate-modal-in relative w-full max-w-lg overflow-hidden rounded-2xl border border-[#2b2622]/10 bg-[#faf8f3] text-[#2b2622] shadow-[0_28px_70px_rgba(43,38,34,0.28)]"
+        className="animate-modal-in relative max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-2xl border border-[#2b2622]/10 bg-[#faf8f3] text-[#2b2622] shadow-[0_28px_70px_rgba(43,38,34,0.28)]"
         onClick={(event) => event.stopPropagation()}
       >
         <button
           type="button"
           onClick={onClose}
           aria-label="Close dish details"
-          className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-[#2b2622]/10 bg-[#faf8f3]/90 text-[#2b2622] transition-colors hover:bg-[#3b2c25] hover:text-[#faf8f3]"
+          className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-[#2b2622]/10 bg-[#faf8f3]/92 text-[#2b2622] backdrop-blur-sm transition-colors hover:bg-[#3b2c25] hover:text-[#faf8f3]"
         >
           <X className="h-5 w-5" />
         </button>
@@ -65,11 +65,11 @@ export function DishModal({
           src={dish.image}
           alt={dish.alt}
           fallbackTitle={dish.name}
-          className="aspect-[16/10] w-full"
+          className="aspect-[16/10] w-full shrink-0"
           loading="eager"
         />
 
-        <div className="p-6 sm:p-7">
+        <div className="p-5 sm:p-7">
           <div className="flex items-center justify-between gap-4 text-xs text-[#655e57]">
             <span>{dish.meta}</span>
             <span className="tabular-nums text-sm font-semibold text-[#9a4f36]">
