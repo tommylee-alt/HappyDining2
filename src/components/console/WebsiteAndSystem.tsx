@@ -1,7 +1,15 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, CheckCheck, Globe, KeyRound, Laptop, Moon, Save, ShieldCheck, Sun } from 'lucide-react';
-import { authFetch, sendPasswordReset } from '../../lib/firebase';
-import { formatEatDateTime, type StaffNotificationItem, type StaffProfile } from './types';
+import { Bell, CheckCheck, CheckCircle2, ExternalLink, Globe, KeyRound, Laptop, Moon, Save, ShieldCheck, Sun } from 'lucide-react';
+import {
+  authFetch,
+  FIREBASE_PROVIDERS_URL,
+  formatAuthError,
+  getLinkedProviders,
+  linkGoogleAccount,
+  sendPasswordReset,
+  setOrLinkPassword,
+} from '../../lib/firebase';
+import { formatEatDateTime, type OwnerSetupStatus, type StaffNotificationItem, type StaffProfile } from './types';
 
 export const WebsiteCmsView: React.FC = () => {
   const [draft, setDraft] = useState<Record<string, unknown> | null>(null);
@@ -382,9 +390,11 @@ export const SettingsView: React.FC = () => {
 
 export const MyProfileView: React.FC<{
   profile: StaffProfile;
+  ownerSetup?: OwnerSetupStatus | null;
   isDark: boolean;
   onToggleTheme: () => void;
-}> = ({ profile, isDark, onToggleTheme }) => {
+  onRefreshSession?: () => Promise<void>;
+}> = ({ profile, ownerSetup, isDark, onToggleTheme, onRefreshSession }) => {
   const [sessions, setSessions] = useState<Array<{
     id: number;
     deviceLabel: string;
@@ -392,7 +402,24 @@ export const MyProfileView: React.FC<{
     lastSeenAt: string;
     isCurrent: boolean;
   }>>([]);
+  const [providers, setProviders] = useState<string[]>(() => getLinkedProviders());
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [needsReauth, setNeedsReauth] = useState(false);
+  const [setupToken, setSetupToken] = useState('');
+  const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+
+  const hasPassword = providers.includes('password');
+  const hasGoogle = providers.includes('google.com');
+  const canClaimOwner = Boolean(
+    ownerSetup &&
+      !ownerSetup.isClaimed &&
+      profile.email.toLowerCase() === ownerSetup.authorizedEmail.toLowerCase(),
+  );
 
   const loadSessions = useCallback(async () => {
     const res = await authFetch('/api/staff/sessions');
@@ -402,11 +429,106 @@ export const MyProfileView: React.FC<{
 
   useEffect(() => {
     void loadSessions();
+    setProviders(getLinkedProviders());
   }, [loadSessions]);
 
   const sendReset = async () => {
-    await sendPasswordReset(profile.email);
-    setMessage(`Password reset email sent to ${profile.email}.`);
+    setError(null);
+    setErrorCode(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      await sendPasswordReset(profile.email);
+      setMessage(`Password reset email sent to ${profile.email}. Check your inbox (and spam folder).`);
+    } catch (err) {
+      const formatted = formatAuthError(err, 'Could not send password reset email.');
+      setError(formatted.message);
+      setErrorCode(formatted.code);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSavePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setErrorCode(null);
+    setMessage(null);
+    if (newPassword.length < 8) {
+      setError('Password must be at least 8 characters long.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await setOrLinkPassword(newPassword, currentPassword || undefined);
+      setProviders(getLinkedProviders());
+      setNewPassword('');
+      setConfirmPassword('');
+      setCurrentPassword('');
+      setNeedsReauth(false);
+      setMessage(
+        result === 'linked'
+          ? 'Password set! You can now sign in with either Google or Email & Password.'
+          : 'Your password has been updated successfully.',
+      );
+    } catch (err) {
+      const formatted = formatAuthError(err, 'Could not save password.');
+      setError(formatted.message);
+      setErrorCode(formatted.code);
+      if (formatted.code === 'auth/requires-recent-login') {
+        setNeedsReauth(true);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLinkGoogle = async () => {
+    setError(null);
+    setErrorCode(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      await linkGoogleAccount();
+      setProviders(getLinkedProviders());
+      setMessage('Google sign-in connected to your account.');
+    } catch (err) {
+      const formatted = formatAuthError(err, 'Could not connect Google sign-in.');
+      setError(formatted.message);
+      setErrorCode(formatted.code);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleClaimOwner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setErrorCode(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const res = await authFetch('/api/owner/setup', {
+        method: 'POST',
+        body: JSON.stringify({ setupToken: setupToken.trim() }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+      if (!res.ok) {
+        setError(data.error || 'Could not complete owner verification.');
+        return;
+      }
+      setSetupToken('');
+      setMessage(data.message || 'Primary ownership verified and permanently locked!');
+      if (onRefreshSession) await onRefreshSession();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Owner verification failed.');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const revoke = async (id: number) => {
@@ -418,37 +540,176 @@ export const MyProfileView: React.FC<{
     <div className="space-y-5 max-w-3xl">
       <div>
         <h1 className="font-display text-2xl sm:text-3xl">My Profile &amp; Security</h1>
-        <p className="text-sm text-stone dark:text-stone-400">Account controls, appearance, password reset, and active device sessions</p>
+        <p className="text-sm text-stone dark:text-stone-400">Account controls, sign-in methods, password setup, and active device sessions</p>
       </div>
-      {message && <div className="rounded-xl border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2 text-sm text-emerald-800 dark:text-emerald-200">{message}</div>}
+      {error && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/40 dark:border-rose-900 px-3.5 py-2.5 text-sm text-rose-800 dark:text-rose-200 space-y-1">
+          <p>{error}</p>
+          {errorCode === 'auth/operation-not-allowed' && (
+            <a
+              href={FIREBASE_PROVIDERS_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2"
+            >
+              Enable Email/Password in Firebase Console <ExternalLink className="w-3 h-3" />
+            </a>
+          )}
+        </div>
+      )}
+      {message && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 dark:border-emerald-900 px-3.5 py-2 text-sm text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{message}</span>
+        </div>
+      )}
 
       <div className="rounded-xl border border-ink/10 dark:border-stone-800 bg-white dark:bg-[#1c1815] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2 font-display text-2xl">
               {profile.displayName}
-              {profile.isPrimaryOwner && (
+              {profile.isPrimaryOwner ? (
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-sans font-semibold bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
                   <ShieldCheck className="w-3.5 h-3.5" /> Owner
                 </span>
-              )}
+              ) : profile.role === 'admin' ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-sans font-semibold bg-amber-100/80 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-300/70 dark:border-amber-800">
+                  <ShieldCheck className="w-3.5 h-3.5" /> Admin
+                </span>
+              ) : null}
             </div>
             <p className="text-sm text-stone dark:text-stone-400">{profile.email} · {profile.jobTitle || profile.role}</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button type="button" onClick={onToggleTheme} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-ink/15 dark:border-stone-700 text-xs font-medium cursor-pointer">
               {isDark ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
               {isDark ? 'Light Mode' : 'Dark Mode'}
             </button>
-            <button type="button" onClick={() => void sendReset()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-espresso text-cream dark:bg-terracotta text-xs font-medium cursor-pointer">
-              <KeyRound className="w-3.5 h-3.5" /> Reset Password
+            <button type="button" disabled={busy} onClick={() => void sendReset()} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-ink/15 dark:border-stone-700 text-xs font-medium cursor-pointer disabled:opacity-60">
+              <KeyRound className="w-3.5 h-3.5" /> Email Reset Link
             </button>
           </div>
         </div>
-        <p className="text-xs text-stone dark:text-stone-400 border-t border-ink/10 dark:border-stone-800 pt-3">
-          Two-Factor Authentication (2FA): Enforce TOTP MFA directly inside Firebase Authentication → Settings → Multi-factor authentication for Google/Email sign-ins.
-        </p>
+
+        <div className="border-t border-ink/10 dark:border-stone-800 pt-3 flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-stone dark:text-stone-400 mr-1">Connected sign-in methods:</span>
+          <span className={`px-2 py-0.5 rounded-full font-medium ${hasGoogle ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-parchment text-stone dark:bg-stone-800 dark:text-stone-400'}`}>
+            Google {hasGoogle ? 'connected' : 'not connected'}
+          </span>
+          <span className={`px-2 py-0.5 rounded-full font-medium ${hasPassword ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'}`}>
+            Password {hasPassword ? 'set' : 'not set'}
+          </span>
+          {!hasGoogle && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleLinkGoogle()}
+              className="ml-auto px-2.5 py-1 rounded-lg border border-ink/15 dark:border-stone-700 text-xs font-medium hover:bg-parchment dark:hover:bg-stone-800 cursor-pointer disabled:opacity-60"
+            >
+              Connect Google Sign-In
+            </button>
+          )}
+        </div>
       </div>
+
+      <form onSubmit={handleSavePassword} className="rounded-xl border border-ink/10 dark:border-stone-800 bg-white dark:bg-[#1c1815] p-5 space-y-3">
+        <div>
+          <h2 className="font-display text-lg">{hasPassword ? 'Change Password' : 'Set a Sign-In Password'}</h2>
+          <p className="text-xs text-stone dark:text-stone-400">
+            {hasPassword
+              ? 'Update the password used for email sign-in to the Staff & Owner Console.'
+              : 'You are signed in with Google. Set a password here so you can also sign in with Email & Password.'}
+          </p>
+        </div>
+        {needsReauth && hasPassword && (
+          <label className="block">
+            <span className="text-xs font-medium text-stone dark:text-stone-300">Current password (for verification)</span>
+            <input
+              type="password"
+              required
+              autoComplete="current-password"
+              value={currentPassword}
+              onChange={(e) => setCurrentPassword(e.target.value)}
+              placeholder="Enter current password"
+              className="mt-1 w-full max-w-sm rounded-lg border border-ink/15 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-sm"
+            />
+          </label>
+        )}
+        <div className="grid sm:grid-cols-2 gap-3">
+          <label className="block">
+            <span className="text-xs font-medium text-stone dark:text-stone-300">New password</span>
+            <input
+              type="password"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="At least 8 characters"
+              className="mt-1 w-full rounded-lg border border-ink/15 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block">
+            <span className="text-xs font-medium text-stone dark:text-stone-300">Confirm new password</span>
+            <input
+              type="password"
+              required
+              minLength={8}
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Repeat new password"
+              className="mt-1 w-full rounded-lg border border-ink/15 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-sm"
+            />
+          </label>
+        </div>
+        <button
+          type="submit"
+          disabled={busy || !newPassword || !confirmPassword}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-espresso text-cream dark:bg-terracotta text-xs font-medium cursor-pointer disabled:opacity-50"
+        >
+          <KeyRound className="w-3.5 h-3.5" />
+          {busy ? 'Saving…' : hasPassword ? 'Update Password' : 'Save Password'}
+        </button>
+      </form>
+
+      {canClaimOwner && (
+        <form onSubmit={handleClaimOwner} className="rounded-xl border border-amber-300/70 dark:border-amber-800/70 bg-amber-50/60 dark:bg-amber-950/25 p-5 space-y-3">
+          <div className="flex items-start gap-2">
+            <ShieldCheck className="w-4 h-4 text-amber-700 dark:text-amber-400 mt-0.5 shrink-0" />
+            <div>
+              <h2 className="text-sm font-semibold">Lock Permanent Primary Ownership</h2>
+              <p className="text-xs text-stone dark:text-stone-400 mt-0.5">
+                You already have full <strong>Admin</strong> access. Enter your server <code>OWNER_SETUP_TOKEN</code> to permanently bind Primary Owner status to <strong>{ownerSetup?.ownerFullName}</strong> and close initial setup.
+              </p>
+            </div>
+          </div>
+          {!ownerSetup?.tokenConfigured && (
+            <p className="text-xs text-amber-900 dark:text-amber-300">
+              <code>OWNER_SETUP_TOKEN</code> is not configured on the backend yet (optional until you want to permanently lock ownership).
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="password"
+              required
+              autoComplete="off"
+              value={setupToken}
+              onChange={(e) => setSetupToken(e.target.value)}
+              placeholder="Paste OWNER_SETUP_TOKEN"
+              className="flex-1 min-w-[200px] rounded-lg border border-ink/15 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-sm"
+            />
+            <button
+              type="submit"
+              disabled={busy || !setupToken.trim()}
+              className="px-4 py-2 rounded-lg bg-espresso text-cream dark:bg-terracotta text-xs font-medium cursor-pointer disabled:opacity-50"
+            >
+              Verify &amp; Lock Owner
+            </button>
+          </div>
+        </form>
+      )}
 
       <div className="rounded-xl border border-ink/10 dark:border-stone-800 bg-white dark:bg-[#1c1815] p-5 space-y-3">
         <h2 className="font-display text-lg">Active Sessions</h2>
@@ -474,6 +735,9 @@ export const MyProfileView: React.FC<{
             )}
           </div>
         ))}
+        <p className="text-xs text-stone dark:text-stone-400 border-t border-ink/10 dark:border-stone-800 pt-3">
+          Two-Factor Authentication (2FA): Enforce TOTP MFA directly inside Firebase Authentication → Settings → Multi-factor authentication for Google/Email sign-ins.
+        </p>
       </div>
     </div>
   );

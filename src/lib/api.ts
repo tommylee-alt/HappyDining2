@@ -193,6 +193,8 @@ export async function fetchSiteConfig(): Promise<PublicSiteConfig | null> {
   try {
     const res = await fetch(apiUrl('/api/site-config'), { headers: { Accept: 'application/json' } });
     if (!res.ok) return null;
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) return null;
     const data = (await res.json()) as { config?: PublicSiteConfig };
     return data.config ?? null;
   } catch {

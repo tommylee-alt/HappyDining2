@@ -121,6 +121,7 @@ export const StaffConsole: React.FC<StaffConsoleProps> = ({ onClose }) => {
   });
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
 
   const toggleTheme = () => {
     setIsDark((prev) => {
@@ -165,41 +166,51 @@ export const StaffConsole: React.FC<StaffConsoleProps> = ({ onClose }) => {
   }, []);
 
   const refreshSession = useCallback(async () => {
-    const current = auth.currentUser;
-    if (!current) {
-      setProfile(null);
-      await loadSetupStatus();
-      return;
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
     }
-    setAuthError(null);
-    try {
-      const res = await authFetch('/api/staff/me');
-      const data = (await res.json().catch(() => ({}))) as {
-        isStaff?: boolean;
-        profile?: StaffProfile | null;
-        ownerSetup?: OwnerSetupStatus;
-        error?: string;
-        code?: string;
-      };
-      if (data.ownerSetup) setOwnerSetup(data.ownerSetup);
-      if (res.status === 401 && data.code === 'SESSION_REVOKED') {
-        setAuthError(data.error || 'Session revoked. Please sign in again.');
-        await logOut();
+    const run = async () => {
+      const current = auth.currentUser;
+      if (!current) {
         setProfile(null);
+        await loadSetupStatus();
         return;
       }
-      if (!res.ok) {
-        setAuthError(data.error || 'Unable to verify staff permissions.');
-        setProfile(null);
-        return;
+      setAuthError(null);
+      try {
+        const res = await authFetch('/api/staff/me');
+        const data = (await res.json().catch(() => ({}))) as {
+          isStaff?: boolean;
+          profile?: StaffProfile | null;
+          ownerSetup?: OwnerSetupStatus;
+          error?: string;
+          code?: string;
+        };
+        if (data.ownerSetup) setOwnerSetup(data.ownerSetup);
+        if (res.status === 401 && data.code === 'SESSION_REVOKED') {
+          setAuthError(data.error || 'Session revoked. Please sign in again.');
+          await logOut();
+          setProfile(null);
+          return;
+        }
+        if (!res.ok) {
+          setAuthError(data.error || 'Unable to verify staff permissions.');
+          setProfile(null);
+          return;
+        }
+        setProfile(data.isStaff && data.profile ? data.profile : null);
+        if (data.profile?.preferredTheme) {
+          setIsDark(data.profile.preferredTheme === 'dark');
+        }
+      } catch {
+        setAuthError('Network error while checking your session.');
       }
-      setProfile(data.isStaff && data.profile ? data.profile : null);
-      if (data.profile?.preferredTheme) {
-        setIsDark(data.profile.preferredTheme === 'dark');
-      }
-    } catch {
-      setAuthError('Network error while checking your session.');
-    }
+    };
+    const promise = run().finally(() => {
+      refreshInFlightRef.current = null;
+    });
+    refreshInFlightRef.current = promise;
+    return promise;
   }, [loadSetupStatus]);
 
   useEffect(() => {
@@ -373,7 +384,15 @@ export const StaffConsole: React.FC<StaffConsoleProps> = ({ onClose }) => {
       case 'settings':
         return <SettingsView />;
       case 'profile':
-        return <MyProfileView profile={profile} isDark={isDark} onToggleTheme={toggleTheme} />;
+        return (
+          <MyProfileView
+            profile={profile}
+            ownerSetup={ownerSetup}
+            isDark={isDark}
+            onToggleTheme={toggleTheme}
+            onRefreshSession={refreshSession}
+          />
+        );
     }
   };
 
@@ -548,13 +567,19 @@ export const StaffConsole: React.FC<StaffConsoleProps> = ({ onClose }) => {
                 onClick={() => setSection('profile')}
                 className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-ink/10 dark:border-stone-700 text-xs font-medium hover:bg-parchment dark:hover:bg-stone-800 cursor-pointer"
               >
-                {profile.isPrimaryOwner && <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />}
+                {(profile.isPrimaryOwner || profile.role === 'admin') && (
+                  <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+                )}
                 <span className="max-w-[140px] truncate">{profile.displayName}</span>
-                {profile.isPrimaryOwner && (
+                {profile.isPrimaryOwner ? (
                   <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 text-[10px] font-semibold">
                     Owner
                   </span>
-                )}
+                ) : profile.role === 'admin' ? (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-100/80 text-amber-900 dark:bg-amber-950/70 dark:text-amber-300 text-[10px] font-semibold">
+                    Admin
+                  </span>
+                ) : null}
               </button>
               <button
                 type="button"

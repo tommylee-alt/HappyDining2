@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  ExternalLink,
   KeyRound,
   Lock,
   MailCheck,
@@ -12,6 +13,9 @@ import {
 import {
   auth,
   authFetch,
+  FIREBASE_PROVIDERS_URL,
+  FIREBASE_SETTINGS_URL,
+  formatAuthError,
   logOut,
   registerWithEmail,
   reloadCurrentUser,
@@ -55,21 +59,32 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [localErrorCode, setLocalErrorCode] = useState<string | null>(null);
 
   const authorizedEmail = ownerSetup?.authorizedEmail?.toLowerCase() ?? 'bruce2005510@gmail.com';
   const isAuthorizedOwnerEmail =
     Boolean(firebaseUserEmail) && firebaseUserEmail!.toLowerCase() === authorizedEmail;
   const showOwnerClaimPanel = Boolean(ownerSetup && !ownerSetup.isClaimed && firebaseUserEmail && isAuthorizedOwnerEmail);
 
+  const switchMode = (next: AuthMode) => {
+    setMode(next);
+    setLocalError(null);
+    setLocalErrorCode(null);
+    setMessage(null);
+  };
+
   const handleGoogle = async () => {
     setLocalError(null);
+    setLocalErrorCode(null);
     setMessage(null);
     setBusy(true);
     try {
       await signInWithGoogle();
       await onRefreshSession();
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Google sign-in could not complete.');
+      const formatted = formatAuthError(err, 'Google sign-in could not complete.');
+      setLocalError(formatted.message);
+      setLocalErrorCode(formatted.code);
     } finally {
       setBusy(false);
     }
@@ -78,6 +93,7 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    setLocalErrorCode(null);
     setMessage(null);
     setBusy(true);
     try {
@@ -95,14 +111,9 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
         await onRefreshSession();
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Authentication failed.';
-      if (msg.includes('operation-not-allowed')) {
-        setLocalError(
-          'Email/Password sign-in needs to be enabled in Firebase Console → Authentication → Sign-in method. You can also sign in with Google right now.',
-        );
-      } else {
-        setLocalError(msg.replace(/^Firebase:\s*/i, ''));
-      }
+      const formatted = formatAuthError(err, 'Authentication failed.');
+      setLocalError(formatted.message);
+      setLocalErrorCode(formatted.code);
     } finally {
       setBusy(false);
     }
@@ -110,12 +121,15 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
 
   const handleResendVerification = async () => {
     setLocalError(null);
+    setLocalErrorCode(null);
     setBusy(true);
     try {
       await sendVerificationEmail();
       setMessage('Verification email resent. Check your inbox.');
     } catch (err) {
-      setLocalError(err instanceof Error ? err.message : 'Could not resend verification email.');
+      const formatted = formatAuthError(err, 'Could not resend verification email.');
+      setLocalError(formatted.message);
+      setLocalErrorCode(formatted.code);
     } finally {
       setBusy(false);
     }
@@ -123,12 +137,13 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
 
   const handleCheckVerification = async () => {
     setLocalError(null);
+    setLocalErrorCode(null);
     setBusy(true);
     try {
       await reloadCurrentUser();
       await onRefreshSession();
       if (auth.currentUser?.emailVerified) {
-        setMessage('Email verified! You can now complete your setup.');
+        setMessage('Email verified! Refreshing your access…');
       } else {
         setLocalError('Your email is still showing unverified. Open the link from your inbox and try again.');
       }
@@ -140,6 +155,7 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
   const handleClaimOwner = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError(null);
+    setLocalErrorCode(null);
     setMessage(null);
     setBusy(true);
     try {
@@ -161,6 +177,13 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
       setBusy(false);
     }
   };
+
+  const consoleHelpLink =
+    localErrorCode === 'auth/operation-not-allowed'
+      ? { href: FIREBASE_PROVIDERS_URL, label: 'Enable sign-in providers in Firebase Console' }
+      : localErrorCode === 'auth/unauthorized-domain'
+        ? { href: FIREBASE_SETTINGS_URL, label: 'Add authorized domain in Firebase Console' }
+        : null;
 
   return (
     <div className={isDark ? 'dark' : ''}>
@@ -199,8 +222,19 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
             </div>
 
             {(authError || localError) && (
-              <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/40 dark:border-rose-900 px-3.5 py-2.5 text-sm text-rose-800 dark:text-rose-200">
-                {localError || authError}
+              <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 dark:bg-rose-950/40 dark:border-rose-900 px-3.5 py-2.5 text-sm text-rose-800 dark:text-rose-200 space-y-1.5">
+                <p>{localError || authError}</p>
+                {consoleHelpLink && (
+                  <a
+                    href={consoleHelpLink.href}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium underline underline-offset-2 hover:opacity-80"
+                  >
+                    {consoleHelpLink.label}
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
               </div>
             )}
             {message && (
@@ -210,7 +244,7 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
               </div>
             )}
 
-            {/* Authenticated user: show Owner One-Time Setup Claim if applicable */}
+            {/* Authenticated user: show verification or Owner One-Time Setup Claim if applicable */}
             {firebaseUserEmail ? (
               <div className="space-y-4">
                 <div className="rounded-xl border border-ink/10 dark:border-stone-700 bg-parchment/60 dark:bg-stone-900/60 p-3.5 text-sm">
@@ -302,13 +336,23 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
                   </p>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => void logOut()}
-                  className="w-full py-2 px-4 rounded-xl border border-ink/15 dark:border-stone-700 text-sm hover:bg-parchment dark:hover:bg-stone-800 cursor-pointer"
-                >
-                  Sign out
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void onRefreshSession()}
+                    className="flex-1 py-2 px-4 rounded-xl border border-ink/15 dark:border-stone-700 text-sm hover:bg-parchment dark:hover:bg-stone-800 cursor-pointer"
+                  >
+                    Retry access
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void logOut()}
+                    className="flex-1 py-2 px-4 rounded-xl border border-ink/15 dark:border-stone-700 text-sm hover:bg-parchment dark:hover:bg-stone-800 cursor-pointer"
+                  >
+                    Sign out
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="space-y-4">
@@ -333,6 +377,29 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
                   <span className="flex-1 h-px bg-ink/10 dark:bg-stone-800" />
                 </div>
 
+                <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-parchment/70 dark:bg-stone-900 border border-ink/10 dark:border-stone-800 text-xs font-medium">
+                  {(
+                    [
+                      ['login', 'Sign in'],
+                      ['register', 'Set password'],
+                      ['reset', 'Reset'],
+                    ] as const
+                  ).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => switchMode(id)}
+                      className={`py-1.5 rounded-lg transition-colors cursor-pointer ${
+                        mode === id
+                          ? 'bg-white dark:bg-[#2a2420] text-ink dark:text-cream shadow-xs'
+                          : 'text-stone dark:text-stone-400 hover:text-ink dark:hover:text-stone-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
                 <form onSubmit={handleEmailSubmit} className="space-y-3">
                   {mode === 'register' && (
                     <label className="block">
@@ -355,17 +422,19 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
                       autoComplete="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@happydining.co.ke"
+                      placeholder="bruce2005510@gmail.com"
                       className="mt-1 w-full rounded-lg border border-ink/15 dark:border-stone-700 bg-white dark:bg-stone-900 px-3 py-2 text-sm"
                     />
                   </label>
                   {mode !== 'reset' && (
                     <label className="block">
-                      <span className="text-xs font-medium text-stone dark:text-stone-300">Password</span>
+                      <span className="text-xs font-medium text-stone dark:text-stone-300">
+                        {mode === 'register' ? 'Choose a password (min 8 chars)' : 'Password'}
+                      </span>
                       <input
                         type="password"
                         required
-                        minLength={6}
+                        minLength={mode === 'register' ? 8 : 6}
                         autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
@@ -389,26 +458,9 @@ export const ConsoleAuthGate: React.FC<ConsoleAuthGateProps> = ({
                   </button>
                 </form>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-stone dark:text-stone-400 pt-1">
-                  {mode === 'login' ? (
-                    <>
-                      <button type="button" onClick={() => setMode('register')} className="hover:text-terracotta cursor-pointer">
-                        Register account
-                      </button>
-                      <button type="button" onClick={() => setMode('reset')} className="hover:text-terracotta cursor-pointer">
-                        Forgot password?
-                      </button>
-                    </>
-                  ) : (
-                    <button type="button" onClick={() => setMode('login')} className="hover:text-terracotta cursor-pointer">
-                      Back to sign in
-                    </button>
-                  )}
-                </div>
-
                 {ownerSetup && !ownerSetup.isClaimed && (
                   <p className="text-[11px] text-stone dark:text-stone-400 border-t border-ink/10 dark:border-stone-800 pt-3">
-                    Primary owner setup is awaiting one-time verification for <strong>{ownerSetup.ownerFullName}</strong> ({ownerSetup.authorizedEmail}).
+                    Admin access is active for <strong>{ownerSetup.authorizedEmail}</strong> upon sign-in. You can set or change your password inside <strong>My Profile</strong> after signing in with Google.
                   </p>
                 )}
               </div>

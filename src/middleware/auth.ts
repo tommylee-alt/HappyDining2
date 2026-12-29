@@ -43,7 +43,7 @@ async function attachVerifiedStaff(req: AuthRequest, res: Response): Promise<Ver
   }
 
   const sessionKey = req.header('X-Session-Key');
-  const { staff, sessionRevoked } = await upsertUserAndLoadStaff(
+  const { staff, sessionRevoked, emailNotVerified } = await upsertUserAndLoadStaff(
     req.user.uid,
     req.user.email,
     req.user.name,
@@ -63,6 +63,14 @@ async function attachVerifiedStaff(req: AuthRequest, res: Response): Promise<Ver
     res.status(401).json({
       error: 'This session has been revoked. Please sign in again.',
       code: 'SESSION_REVOKED',
+    });
+    return null;
+  }
+
+  if (emailNotVerified) {
+    res.status(403).json({
+      error: 'Please verify your email address before accessing the Staff Console.',
+      code: 'EMAIL_NOT_VERIFIED',
     });
     return null;
   }

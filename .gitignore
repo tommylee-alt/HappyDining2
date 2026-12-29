@@ -2,7 +2,16 @@ node_modules/
 build/
 dist/
 coverage/
+server.js
+*.tsbuildinfo
+.aistudio/
 .DS_Store
 *.log
 .env*
 !.env.example
+*.pem
+*.key
+service-account*.json
+.vscode/
+.idea/
+tmp/

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   auditLogs,
@@ -92,42 +92,51 @@ export async function upsertUserAndLoadStaff(
   email: string,
   displayName?: string | null,
   options?: { emailVerified?: boolean; session?: SessionContext },
-): Promise<{ userId: number; staff: VerifiedStaffProfile | null; sessionRevoked?: boolean }> {
+): Promise<{
+  userId: number;
+  staff: VerifiedStaffProfile | null;
+  sessionRevoked?: boolean;
+  emailNotVerified?: boolean;
+}> {
   const normalizedEmail = email.trim().toLowerCase();
   const emailVerified = Boolean(options?.emailVerified);
   try {
+    await db
+      .insert(users)
+      .values({
+        uid,
+        email: normalizedEmail,
+        displayName: displayName?.trim() || null,
+        emailVerified,
+        lastLoginAt: new Date(),
+      })
+      .onConflictDoNothing({ target: users.uid });
+
     const [existingByUid] = await db
       .select()
       .from(users)
       .where(eq(users.uid, uid))
       .limit(1);
 
-    const [userRow] = existingByUid
-      ? await db
-          .update(users)
-          .set({
-            email: normalizedEmail,
-            displayName: displayName?.trim() || existingByUid.displayName || null,
-            emailVerified: emailVerified || existingByUid.emailVerified,
-            lastLoginAt: new Date(),
-          })
-          .where(eq(users.id, existingByUid.id))
-          .returning()
-      : await db
-          .insert(users)
-          .values({
-            uid,
-            email: normalizedEmail,
-            displayName: displayName?.trim() || null,
-            emailVerified,
-            lastLoginAt: new Date(),
-          })
-          .returning();
+    if (!existingByUid) {
+      throw new Error('Could not load authenticated user record.');
+    }
+
+    const [userRow] = await db
+      .update(users)
+      .set({
+        email: normalizedEmail,
+        displayName: displayName?.trim() || existingByUid.displayName || null,
+        emailVerified,
+        lastLoginAt: new Date(),
+      })
+      .where(eq(users.id, existingByUid.id))
+      .returning();
 
     const [staffRow] = await db
       .select()
       .from(staffUsers)
-      .where(eq(staffUsers.email, normalizedEmail))
+      .where(sql`lower(${staffUsers.email}) = ${normalizedEmail}`)
       .limit(1);
 
     // Track/validate session if client provided a session key
@@ -166,17 +175,30 @@ export async function upsertUserAndLoadStaff(
             ipHash !== null &&
             !recentSessions.some((s) => s.ipHash === ipHash && s.deviceLabel === deviceLabel);
 
-          await db.insert(userSessions).values({
-            userId: userRow.id,
-            staffUserId: staffRow?.id ?? null,
-            sessionKey,
-            deviceLabel,
-            userAgent: options.session.userAgent?.slice(0, 280) ?? null,
-            ipHash,
-            isSuspicious,
-          });
+          const inserted = await db
+            .insert(userSessions)
+            .values({
+              userId: userRow.id,
+              staffUserId: staffRow?.id ?? null,
+              sessionKey,
+              deviceLabel,
+              userAgent: options.session.userAgent?.slice(0, 280) ?? null,
+              ipHash,
+              isSuspicious,
+            })
+            .onConflictDoNothing({ target: userSessions.sessionKey })
+            .returning({ id: userSessions.id });
 
-          if (isSuspicious && staffRow?.isActive) {
+          if (inserted.length === 0) {
+            const [racedSession] = await db
+              .select()
+              .from(userSessions)
+              .where(eq(userSessions.sessionKey, sessionKey))
+              .limit(1);
+            if (racedSession && (racedSession.userId !== userRow.id || racedSession.revokedAt)) {
+              return { userId: userRow.id, staff: null, sessionRevoked: true };
+            }
+          } else if (isSuspicious && staffRow?.isActive) {
             await emitStaffAlert({
               category: 'security',
               severity: 'warning',
@@ -189,6 +211,10 @@ export async function upsertUserAndLoadStaff(
           }
         }
       }
+    }
+
+    if (!emailVerified) {
+      return { userId: userRow.id, staff: null, emailNotVerified: true };
     }
 
     if (!staffRow || !staffRow.isActive) {

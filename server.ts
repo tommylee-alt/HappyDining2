@@ -527,16 +527,21 @@ app.get('/api/staff/me', requireAuth, async (req: AuthRequest, res: Response) =>
     }
 
     const sessionKey = req.header('X-Session-Key');
-    const { staff, sessionRevoked } = await upsertUserAndLoadStaff(uid, email, req.user!.name, {
-      emailVerified,
-      session: sessionKey
-        ? {
-            sessionKey,
-            userAgent: req.header('User-Agent') ?? null,
-            ipAddress: req.ip ?? null,
-          }
-        : undefined,
-    });
+    const { staff, sessionRevoked, emailNotVerified } = await upsertUserAndLoadStaff(
+      uid,
+      email,
+      req.user!.name,
+      {
+        emailVerified,
+        session: sessionKey
+          ? {
+              sessionKey,
+              userAgent: req.header('User-Agent') ?? null,
+              ipAddress: req.ip ?? null,
+            }
+          : undefined,
+      },
+    );
 
     if (sessionRevoked) {
       res.status(401).json({
@@ -551,6 +556,7 @@ app.get('/api/staff/me', requireAuth, async (req: AuthRequest, res: Response) =>
       isStaff: Boolean(staff),
       email,
       emailVerified,
+      emailNotVerified: Boolean(emailNotVerified),
       profile: staff,
       ownerSetup: {
         isClaimed: setup.isClaimed,
