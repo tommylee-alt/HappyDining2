@@ -1,3 +1,26 @@
+import heroImg from '../assets/images/hero_dining_table_1798474443939.jpg';
+import storyImg from '../assets/images/story_shared_meal_1798474444110.jpg';
+import dineInImg from '../assets/images/service_dine_in_1798474444729.jpg';
+import groupDiningImg from '../assets/images/service_group_dining_1798474445963.jpg';
+import hospitalityImg from '../assets/images/service_hospitality_1798474444471.jpg';
+import nyamaChomaImg from '../assets/images/special_nyama_choma_1798474445101.jpg';
+import beefSamosasImg from '../assets/images/beef_samosas_1798479058379.jpg';
+import mozzarellaSticksImg from '../assets/images/mozzarella_sticks_1798479059036.jpg';
+import prawnSkewersImg from '../assets/images/prawn_skewers_1798479060237.jpg';
+import mushroomFettuccineImg from '../assets/images/mushroom_fettuccine_1798479060008.jpg';
+import lambChopsImg from '../assets/images/lamb_chops_1798479060201.jpg';
+import fishChipsImg from '../assets/images/fish_chips_1798479061002.jpg';
+import classicTiramisuImg from '../assets/images/classic_tiramisu_1798479061036.jpg';
+import cremeBruleeImg from '../assets/images/creme_brulee_1798479062068.jpg';
+import appleCrumbleImg from '../assets/images/apple_crumble_1798479074550.jpg';
+import icedCaramelLatteImg from '../assets/images/iced_caramel_latte_1798479074827.jpg';
+import hibiscusIcedTeaImg from '../assets/images/hibiscus_iced_tea_1798479076636.jpg';
+import strawberryMilkshakeImg from '../assets/images/strawberry_milkshake_1798479075986.jpg';
+import ossoBucoRisottoImg from '../assets/images/osso_buco_risotto_1798479076156.jpg';
+import chickenKatsuCurryImg from '../assets/images/chicken_katsu_curry_1798479076572.jpg';
+import lambKebabPlatterImg from '../assets/images/lamb_kebab_platter_1798479076290.jpg';
+import coconutTilapiaImg from '../assets/images/coconut_tilapia_1798479076520.jpg';
+
 export const RESTAURANT = {
   name: 'Happy Dining',
   tagline: 'Good food, good company',
@@ -18,28 +41,28 @@ export const RESTAURANT = {
 } as const;
 
 export const GENERATED_IMAGES = {
-  hero: '/src/assets/images/hero_dining_table_1798474443939.jpg',
-  story: '/src/assets/images/story_shared_meal_1798474444110.jpg',
-  dineIn: '/src/assets/images/service_dine_in_1798474444729.jpg',
-  groupDining: '/src/assets/images/service_group_dining_1798474445963.jpg',
-  hospitality: '/src/assets/images/service_hospitality_1798474444471.jpg',
-  nyamaChoma: '/src/assets/images/special_nyama_choma_1798474445101.jpg',
-  beefSamosas: '/src/assets/images/beef_samosas_1798479058379.jpg',
-  mozzarellaSticks: '/src/assets/images/mozzarella_sticks_1798479059036.jpg',
-  prawnSkewers: '/src/assets/images/prawn_skewers_1798479060237.jpg',
-  mushroomFettuccine: '/src/assets/images/mushroom_fettuccine_1798479060008.jpg',
-  lambChops: '/src/assets/images/lamb_chops_1798479060201.jpg',
-  fishChips: '/src/assets/images/fish_chips_1798479061002.jpg',
-  classicTiramisu: '/src/assets/images/classic_tiramisu_1798479061036.jpg',
-  cremeBrulee: '/src/assets/images/creme_brulee_1798479062068.jpg',
-  appleCrumble: '/src/assets/images/apple_crumble_1798479074550.jpg',
-  icedCaramelLatte: '/src/assets/images/iced_caramel_latte_1798479074827.jpg',
-  hibiscusIcedTea: '/src/assets/images/hibiscus_iced_tea_1798479076636.jpg',
-  strawberryMilkshake: '/src/assets/images/strawberry_milkshake_1798479075986.jpg',
-  ossoBucoRisotto: '/src/assets/images/osso_buco_risotto_1798479076156.jpg',
-  chickenKatsuCurry: '/src/assets/images/chicken_katsu_curry_1798479076572.jpg',
-  lambKebabPlatter: '/src/assets/images/lamb_kebab_platter_1798479076290.jpg',
-  coconutTilapia: '/src/assets/images/coconut_tilapia_1798479076520.jpg',
+  hero: heroImg,
+  story: storyImg,
+  dineIn: dineInImg,
+  groupDining: groupDiningImg,
+  hospitality: hospitalityImg,
+  nyamaChoma: nyamaChomaImg,
+  beefSamosas: beefSamosasImg,
+  mozzarellaSticks: mozzarellaSticksImg,
+  prawnSkewers: prawnSkewersImg,
+  mushroomFettuccine: mushroomFettuccineImg,
+  lambChops: lambChopsImg,
+  fishChips: fishChipsImg,
+  classicTiramisu: classicTiramisuImg,
+  cremeBrulee: cremeBruleeImg,
+  appleCrumble: appleCrumbleImg,
+  icedCaramelLatte: icedCaramelLatteImg,
+  hibiscusIcedTea: hibiscusIcedTeaImg,
+  strawberryMilkshake: strawberryMilkshakeImg,
+  ossoBucoRisotto: ossoBucoRisottoImg,
+  chickenKatsuCurry: chickenKatsuCurryImg,
+  lambKebabPlatter: lambKebabPlatterImg,
+  coconutTilapia: coconutTilapiaImg,
 } as const;
 
 export type MenuCategoryId = 'appetizers' | 'mains' | 'desserts' | 'beverages';
